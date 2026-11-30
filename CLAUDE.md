@@ -1088,12 +1088,41 @@ Three things it has to get right:
 - **The drag listens on the document, not the grip.** The pointer outruns a 7px
   strip, and a drag that stops when the cursor leaves it is one nobody can
   finish. The listeners are removed by the function that added them.
-- **Not offered below 900px**, where the controls stack and there is no divider
-  to drag. A control that divides nothing is a control that lies.
+- **Not offered at 1024px and below**, where the controls stack and there is no
+  divider to drag. A control that divides nothing is a control that lies. It
+  used to stop at 900px, which left a grip between 900 and 1024 dividing a
+  column that was already full width.
 
 `--controls-w` already drove the grid, so nothing else had to learn about this,
 and the chart re-measures on its own: the stage really does change size, so the
 `ResizeObserver` on the host fires — unlike the rail, which needed telling.
+
+**The AI column** (`body[data-ai="open"]`, the stage bar's `Ask AI`,
+Ctrl/Cmd+I) sits on the right. It is **fixed to the window, not a grid cell**:
+a conversation is read from the bottom, and a column as tall as the page would
+put the newest message a scroll away. Docked, it pushes `.main` in by `--ai-w`;
+at 1024px and below, where the studio stacks, it is a drawer over the page with
+a shade behind it, the way the rail is below 900px. `resize.js` is one
+`attachGrip(column, opts)` now, with `CONTROLS_GRIP` and `AI_GRIP` as its two
+callers, so the AI column's left edge drags the same way and is remembered the
+same way (300–560px, 360 to start). Four rules, each checked:
+
+- **Docked, the controls fold to a 56px strip**, so at the default widths
+  opening the column costs the chart 116px rather than 360. One click on the strip brings them back
+  beside it, and they fold again the next time it opens. The strip is a sibling
+  of `.controls` for the grip's reason.
+- **The fold is one attribute, `data-controls="mini"`**, set by `_setAi`
+  rather than derived in CSS as "open and not brought back". The derived
+  selector outweighed focus mode's rules and kept the strip on screen in focus,
+  pushing the chart into a second row.
+- **Focus hides it; pressing Ask AI in focus leaves focus** rather than closing
+  a column nobody can see. An embed never shows it, remembered or asked for.
+- **A drawer is never restored by itself.** The open state is remembered, but
+  on a narrow screen a column that opened on load would cover the chart;
+  `?ai=1` (the workspace page's `Ask AI`) is the one way to ask for it there.
+
+Until the chat lands it holds a placeholder: "Add your key to start", or the
+provider it will use, with the settings gear (`#btn-ai-settings`) in its head.
 
 **Focus** (`body[data-focus="1"]`, Ctrl/Cmd+Shift+F, Escape to leave) hides
 every panel but the plate. Distinct from `[data-embed]`, which strips the studio
@@ -2430,7 +2459,7 @@ Three things it has to get right, each checked:
 Ask AI runs on **the reader's own key, from their browser, with the provider
 they choose**. There is no server of ours, which is what lets a static site do
 this at all — and why the AI chat removed in `86e4e8d` (it needed a local
-bridge) can come back. `AI settings` in the studio header opens the dialog
+bridge) can come back. The gear in the AI column opens the dialog
 (`AiSettings.js`); the key lives in `ai.js`; `ai-providers.js` does the
 talking.
 
@@ -2637,11 +2666,14 @@ whose data has problems the user may not care about. Per-cell errors belong
 inline in the grid — a modal per bad cell would make data entry unusable.
 
 **A component class must not collide with a site-wide one.** This has bitten
-twice. The grid's table is `.dgrid`, not `.grid`, because `.grid` is already
+three times. The grid's table is `.dgrid`, not `.grid`, because `.grid` is already
 the gallery's `display: grid` layout — which blockified the table and slid its
 sticky header off its own columns. Later a chip with no value yet was given
 `.empty`, which is the gallery's no-results state carrying `padding: 4rem`, and
-every such chip became a 150px ellipse.
+every such chip became a 150px ellipse. Then the AI column's drawer shade was
+called `.ai-scrim` and hidden by default, which is also the class on the AI
+settings dialog's backdrop: the dialog opened invisible, and only a check that
+its focus landed inside it noticed. The shade is `.ai-shade`.
 
 **A bare one-word modifier is the trap.** `.blank`, `.on`, `.some`, `.more`
 are fine only because nothing site-wide claims them; check before adding one.
@@ -2934,7 +2966,7 @@ the values it changed are shown by the series widget next door.
 | `toast.js` | Transient notices |
 | `tooltip.js` | Hover readouts for the canvas, SVG and DOM charts |
 | `motion.js` | Pointer-driven motion — the sheen, the ripple, the dialog's origin |
-| `resize.js` | The grip that sets how wide the controls column is |
+| `resize.js` | The grips that set how wide the controls column and the AI column are |
 | `annotate.js` | Notes, rules and bands laid over the plate, and the drag that places them |
 | `caption.js` | Title, subtitle, source and byline around the plate — the markup for preview and export, and the lines a picture of it carries |
 | `shelf.js` | My charts — saved `{ chart, spec }` entries in localStorage, and the file that carries them between browsers |

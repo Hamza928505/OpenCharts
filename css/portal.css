@@ -108,6 +108,7 @@ html { scroll-behavior: smooth; }
 .workspace-head h1 { max-width: 15ch; font-size: clamp(2.4rem, 4.2vw, 4.3rem); line-height: 1.08; }
 .workspace-head p { margin-top: .85rem; }
 .workspace-head .btn { flex: 0 0 auto; }
+.workspace-head-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(310px, .85fr); gap: 1.4rem; align-items: start; }
 .workspace-data, .workspace-start, .workspace-saved { min-width: 0; padding: 1.6rem; border: 1px solid var(--rule); border-radius: var(--r-xl); background: var(--surface); }
 .workspace-side { display: grid; gap: 1.4rem; }
@@ -185,7 +186,7 @@ html { scroll-behavior: smooth; }
   .home-steps { padding-block: 3.5rem; }
   .home-steps li { grid-template-columns: 1fr; gap: .35rem; }
   .workspace-head { display: block; }
-  .workspace-head .btn { margin-top: 1.2rem; }
+  .workspace-head-actions { margin-top: 1.2rem; }
   .workspace-data, .workspace-start, .workspace-saved { padding: 1.1rem; }
   .workspace-recommendations, .workspace-starters { grid-template-columns: 1fr; }
   .workspace-saved-item { align-items: flex-start; flex-direction: column; }

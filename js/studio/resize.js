@@ -1,101 +1,103 @@
 /**
- * resize.js — the controls column is as wide as the reader wants it.
+ * resize.js — a column is as wide as the reader wants it.
  *
- * It was a fixed 300px, which is 262px once the padding is off it, and that
- * column now carries the data preview, the series editor, the palette, the
- * facet control and the notes. Everything fits and nothing is comfortable.
+ * The controls column was a fixed 300px, which is 262px once the padding is
+ * off it, and it carries the data preview, the series editor and the palette.
+ * Everything fit and nothing was comfortable. The AI column has the same
+ * problem from the other side: a conversation wants room, and the chart beside
+ * it wants more.
  *
- * Fixing it by picking a bigger number would be the wrong shape of answer: the
- * studio's whole layout argument is that chrome is spent *before* the subject
- * of the page gets any, and a wider default spends more of it on every reader
- * whether or not they wanted it. So the width is a choice, made by dragging the
- * column's own edge and remembered per browser — the same bargain the rail's
- * collapsed spine already makes.
+ * Fixing either by picking a bigger number would be the wrong shape of answer:
+ * the studio's whole layout argument is that chrome is spent *before* the
+ * subject of the page gets any, and a wider default spends more of it on every
+ * reader whether or not they wanted it. So the width is a choice, made by
+ * dragging the column's own edge and remembered per browser — the same bargain
+ * the rail's collapsed spine already makes.
  *
  * Three rules:
  *
  * - **The handle is the edge, not a widget beside it.** A 7px strip sitting on
  *   the border, so the thing you grab is the thing that moves.
- * - **It writes one custom property.** `--controls-w` already drove the grid,
- *   so nothing else had to learn about this; the column, the stage and every
- *   breakpoint below follow from it.
- * - **Only where there are two columns to divide.** Below 900px the controls
- *   are stacked rather than beside the chart, so the handle is not offered —
- *   dragging a divider that divides nothing is a control that lies.
+ * - **It writes one custom property.** `--controls-w` and `--ai-w` already drive
+ *   the layout, so nothing else had to learn about this.
+ * - **Only where there are columns to divide.** At 1024px and below the studio
+ *   stacks and the AI column is a drawer, so no handle is offered — dragging a
+ *   divider that divides nothing is a control that lies.
  */
-
-const KEY = 'opencharts.controls-w';
-
-/** Narrow enough to be tidy, wide enough to be worth dragging to. */
-const MIN = 260;
-const MAX = 560;
-/** What it opens at, and what a double-click goes back to. */
-const DEFAULT = 300;
 
 /** Below this the studio stacks, so there is no divider to drag. */
-const TWO_COLUMN = 900;
+const COLUMNS = 1025;
 
-const clamp = (n) => Math.max(MIN, Math.min(MAX, Math.round(n)));
+/** The controls column, left of the chart. Its grip is on its right edge. */
+export const CONTROLS_GRIP = {
+  key: 'opencharts.controls-w', prop: '--controls-w',
+  min: 260, max: 560, initial: 300, side: 'right',
+  className: 'controls-grip', label: 'Resize the controls column',
+};
 
-function stored() {
-  try {
-    const n = Number(localStorage.getItem(KEY));
-    return Number.isFinite(n) && n >= MIN && n <= MAX ? n : null;
-  } catch { return null; }
-}
-
-function remember(width) {
-  try { localStorage.setItem(KEY, String(width)); } catch { /* private window */ }
-}
-
-function apply(width) {
-  document.documentElement.style.setProperty('--controls-w', `${width}px`);
-}
+/** The AI column, right of the chart. Its grip is on its left edge. */
+export const AI_GRIP = {
+  key: 'opencharts.ai-w', prop: '--ai-w',
+  min: 300, max: 560, initial: 360, side: 'left',
+  className: 'ai-grip', label: 'Resize the AI column',
+};
 
 /**
- * Mount the divider between the controls and the stage.
+ * Put a grip on a column's edge.
  *
- * @param {HTMLElement} controls the column being resized
+ * @param {HTMLElement} column the column being resized
+ * @param {typeof CONTROLS_GRIP} o
  */
-export function mountControlsResize(controls) {
+export function attachGrip(column, { key, prop, min, max, initial, side, className, label }) {
   // The grip is a sibling of the column, never a child of it. `buildControls`
   // empties `.controls` on every chart load and every data edit, so a handle
   // inside it is thrown away the first time anything changes — the same trap
   // the hover readout fell into, for the same reason.
-  const host = controls && controls.parentElement;
-  if (!host || host.querySelector(':scope > .controls-grip')) return;
+  const host = column && column.parentElement;
+  if (!host || host.querySelector(`:scope > .${className}`)) return;
 
-  const saved = stored();
-  if (saved) apply(saved);
+  const clamp = (n) => Math.max(min, Math.min(max, Math.round(n)));
+  // Dragging a left-hand edge leftwards makes the column wider.
+  const dir = side === 'left' ? -1 : 1;
+
+  let saved = null;
+  try {
+    const n = Number(localStorage.getItem(key));
+    if (Number.isFinite(n) && n >= min && n <= max) saved = n;
+  } catch { /* private window */ }
+  if (saved) document.documentElement.style.setProperty(prop, `${saved}px`);
 
   const grip = document.createElement('div');
-  grip.className = 'controls-grip';
+  grip.className = className;
   grip.setAttribute('role', 'separator');
   grip.setAttribute('aria-orientation', 'vertical');
-  grip.setAttribute('aria-label', 'Resize the controls column');
+  grip.setAttribute('aria-label', label);
+  grip.setAttribute('aria-valuemin', String(min));
+  grip.setAttribute('aria-valuemax', String(max));
+  grip.setAttribute('aria-valuenow', String(saved || initial));
   grip.tabIndex = 0;
   grip.title = 'Drag to resize · double-click to reset';
   host.appendChild(grip);
 
-  const widthNow = () => controls.getBoundingClientRect().width;
+  const widthNow = () => column.getBoundingClientRect().width;
 
   const set = (px) => {
     const w = clamp(px);
-    apply(w);
-    remember(w);
+    document.documentElement.style.setProperty(prop, `${w}px`);
+    try { localStorage.setItem(key, String(w)); } catch { /* private window */ }
     grip.setAttribute('aria-valuenow', String(w));
     return w;
   };
 
   grip.addEventListener('pointerdown', (e) => {
-    if (window.innerWidth < TWO_COLUMN) return;
+    if (window.innerWidth < COLUMNS) return;
     e.preventDefault();
     const startX = e.clientX;
     const startW = widthNow();
     // Set on the document, not the grip: the pointer outruns a 7px strip, and
     // a drag that stops the moment the cursor leaves it is a drag nobody can
     // finish. Removed by the same function that added them.
-    const move = (ev) => set(startW + (ev.clientX - startX));
+    const move = (ev) => set(startW + dir * (ev.clientX - startX));
     const up = () => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
@@ -108,18 +110,14 @@ export function mountControlsResize(controls) {
 
   // Back to the width it shipped with, for anyone who has dragged themselves
   // somewhere they did not mean to be.
-  grip.addEventListener('dblclick', () => set(DEFAULT));
+  grip.addEventListener('dblclick', () => set(initial));
 
   // The same handle from the keyboard, because a mouse-only control is one
-  // some readers do not have.
+  // some readers do not have. The arrow moves the edge the way it points.
   grip.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 40 : 12;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); set(widthNow() - step); }
-    if (e.key === 'ArrowRight') { e.preventDefault(); set(widthNow() + step); }
-    if (e.key === 'Home') { e.preventDefault(); set(DEFAULT); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); set(widthNow() - dir * step); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); set(widthNow() + dir * step); }
+    if (e.key === 'Home') { e.preventDefault(); set(initial); }
   });
-
-  grip.setAttribute('aria-valuemin', String(MIN));
-  grip.setAttribute('aria-valuemax', String(MAX));
-  grip.setAttribute('aria-valuenow', String(saved || DEFAULT));
 }
