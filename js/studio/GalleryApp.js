@@ -388,7 +388,7 @@ export class GalleryApp {
       + `<h2 class="shelf-title">My charts <span class="shelf-count">${saved.length}</span></h2>`
       + (saved.length
         ? '<p class="shelf-sub">Kept on this browser. Export them to carry them to another.</p>'
-        : '<p class="shelf-sub">Nothing kept yet — press <b>Save</b> in the studio, or import a charts file.</p>')
+        : '<p class="shelf-sub">Nothing kept yet — edit a chart in the studio and it is kept here as a draft, or import a charts file.</p>')
       + `<div class="shelf-tools">`
       + (saved.length ? `<button class="btn btn-sm" id="shelf-export" type="button">Export all</button>` : '')
       + `<button class="btn btn-sm btn-ghost" id="shelf-import" type="button">Import…</button>`
@@ -477,6 +477,9 @@ export class GalleryApp {
       + `<div class="shelf-meta">`
       + `<span class="shelf-name">${esc(s.name || (def ? def.title : s.chart))}</span>`
       + `<span class="shelf-kind">${def ? esc(def.title) : esc(s.chart)} · ${esc(whenSaved(s.updatedAt))}</span>`
+      // The ID is what a chart is called when asking for it to be changed;
+      // a draft is one nobody has saved by hand, and says so.
+      + `<span class="shelf-id">${s.draft ? '<span class="shelf-draft">Draft</span> ' : ''}ID ${esc(s.id)}</span>`
       + `</div>`
       + `<span class="shelf-actions">`
       + `<button class="shelf-rename" type="button" data-id="${esc(s.id)}" title="Rename" aria-label="Rename">✎</button>`

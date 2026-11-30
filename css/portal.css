@@ -143,6 +143,7 @@ html { scroll-behavior: smooth; }
 .workspace-saved-link:hover strong { color: var(--accent); text-decoration: underline; }
 .workspace-saved-link strong { overflow-wrap: anywhere; font-size: .88rem; }
 .workspace-saved-link span { color: var(--ink-faint); font-size: .72rem; }
+.workspace-saved-link .workspace-saved-id { font-family: var(--mono); font-size: .68rem; }
 .workspace-saved-actions { display: flex; gap: .25rem; }
 .workspace-rename { min-width: 0; width: 100%; padding: .45rem; background: var(--paper); color: var(--ink); border: 1px solid var(--rule-firm); }
 .portal-foot { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1.4rem clamp(1.15rem, 4vw, 3.2rem); border-top: 1px solid var(--rule); color: var(--ink-faint); font-size: .8rem; }

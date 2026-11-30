@@ -1656,6 +1656,27 @@ Four rules, each checked:
   `Math.random` — the suite's rule from the sidebar applies here too.
 - **Ctrl+S stands down while the data editor is open**, like Ctrl+Z.
 
+**Every open chart has an ID, and an edited one is kept as a draft.** "Change
+chart X" needs an X before anybody has pressed Save, so `load` mints
+`this.chartId` (`newChartId`, the shelf's own id) the moment a chart opens,
+and the ID chip in the stage bar shows it and copies it. **Nothing is written
+on open**: walking <!-- count:charts -->115<!-- /count --> charts with ←/→ must leave the shelf as it was. The
+first edit writes a draft (`draft: true`) under that id, debounced by
+`AUTOSAVE_MS`, and sets `?saved=`, so a reload reopens it. Four rules, each
+checked:
+
+- **An edit is never lost to a debounce.** A pending draft is written when
+  another chart opens and on `pagehide`.
+- **Only the first write names a draft.** A name given in My charts since is
+  the reader's, and a later edit must not put the chart's title back.
+- **Save is the decision; a draft is a convenience.** Save writes
+  `draft: false` under the same id, so there is never a twin, and `is-saved`
+  lights only then. Over the cap the oldest draft goes before any chart saved
+  by hand, however old that one is. Rows from before drafts existed read as
+  saved.
+- **An embedded studio keeps nothing.** It is somebody else's page showing a
+  chart, and the reader's shelf is not its business.
+
 ### A board of several charts
 
 One chart at a time was the whole product, and the thing people ask for next is
