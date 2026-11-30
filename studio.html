@@ -44,7 +44,7 @@
   <main class="workspace">
     <div class="workspace-head">
       <div><h1 class="display">Your next chart starts here.</h1><p class="lede">Bring a table, begin with an example, or pick up a chart you saved.</p></div>
-      <a class="btn btn-primary" href="index.html#library">Browse every chart <span aria-hidden="true">↗</span></a>
+      <div class="workspace-head-actions"><a class="btn" href="studio.html?chart=bar-vertical&amp;ai=1"><span aria-hidden="true">✦</span> Ask AI</a><a class="btn btn-primary" href="index.html#library">Browse every chart <span aria-hidden="true">↗</span></a></div>
     </div>
 
     <div class="workspace-grid">
@@ -132,8 +132,6 @@
           <span class="idx tnum" id="chart-idx"></span>
           <button class="btn btn-sm btn-ghost" id="btn-next" type="button" aria-label="Next chart">→</button>
         </span>
-        <button class="btn btn-sm" id="btn-ai-settings" type="button"
-                title="Choose an AI provider and add your own key">AI settings</button>
         <span id="theme-mount"></span>
       </div>
     </header>
@@ -141,7 +139,15 @@
     <div class="studio">
 
       <!-- Controls -->
-      <aside class="controls" id="controls" aria-label="Chart controls"></aside>
+      <aside class="controls" id="controls" aria-label="Chart controls" tabindex="-1"></aside>
+      <!-- While the AI column is open the controls fold to this strip, so the
+           chart keeps its room; one click brings them back. A sibling of the
+           column, because `buildControls` empties `.controls` on every edit. -->
+      <button class="controls-strip" id="controls-strip" type="button"
+              aria-controls="controls" title="Show the chart controls">
+        <span class="controls-strip-mark" aria-hidden="true">»</span>
+        <span class="controls-strip-text">Controls</span>
+      </button>
 
       <!-- Stage + code -->
       <div class="stage-wrap">
@@ -160,6 +166,10 @@
               <span class="chart-id-state"></span>
             </button>
             <div class="stage-actions">
+              <button class="btn btn-sm" id="btn-ai" type="button" aria-controls="ai-col"
+                      aria-pressed="false" title="Make or change charts by asking an AI, with your own key (Ctrl+I)">
+                <span aria-hidden="true">✦</span> Ask AI
+              </button>
               <button class="btn btn-sm" id="btn-focus" type="button"
                       title="Hide everything but the chart (Ctrl+Shift+F)"
                       aria-pressed="false">
@@ -210,6 +220,28 @@
       </div>
     </div>
   </div>
+
+  <!-- ── Ask AI ──────────────────────────────────────────────────────────
+       Docked beside the chart on a wide screen and a drawer on a narrow one.
+       Fixed to the window rather than a grid cell, so whatever is typed into
+       it stays in view however far the page has scrolled. -->
+  <aside class="ai-col" id="ai-col" aria-label="Ask AI">
+    <div class="ai-col-head">
+      <span class="ai-col-title">Ask AI</span>
+      <button class="btn btn-sm btn-ghost ai-col-btn" id="btn-ai-settings" type="button"
+              title="AI settings: provider, key and model" aria-label="AI settings">⚙&#xFE0E;</button>
+      <button class="btn btn-sm btn-ghost ai-col-btn" id="ai-close" type="button"
+              title="Close (Ctrl+I)" aria-label="Close Ask AI">✕</button>
+    </div>
+    <div class="ai-col-body" id="ai-col-body">
+      <div class="ai-start">
+        <p class="ai-start-title" id="ai-start-title">Add your key to start</p>
+        <p class="ai-start-text" id="ai-start-text">Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.</p>
+        <button class="btn btn-sm btn-primary" id="ai-add-key" type="button">Add a key</button>
+      </div>
+    </div>
+  </aside>
+  <div class="ai-shade" id="ai-shade"></div>
 </div>
 
 <script type="module">

@@ -3818,6 +3818,161 @@ const hiddenNarrow = await page.evaluate(() => {
 check(hiddenNarrow, 'and it is not offered where the studio stacks');
 await page.setViewportSize({ width: 1280, height: 900 });
 
+/* Ask AI: a column beside the chart.
+ *
+ * Docked on a wide screen, with the controls folded to a strip so the chart
+ * keeps most of its width; a drawer on a narrow one. This checks the room it
+ * takes and gives back, not the conversation, which arrives with the chat. */
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.evaluate(() => ['opencharts.ai-open', 'opencharts.ai-w'].forEach((k) => localStorage.removeItem(k)));
+await page.goto(`${base}/studio.html?chart=bar-vertical`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(2200);
+const aiLayout = () => page.evaluate(() => {
+  const w = (s) => {
+    const el = document.querySelector(s);
+    return el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'
+      ? Math.round(el.getBoundingClientRect().width) : 0;
+  };
+  const c = document.querySelector('.chart-host canvas');
+  return {
+    open: document.body.dataset.ai === 'open',
+    col: w('.ai-col'), controls: w('.controls'), strip: w('.controls-strip'), stage: w('.stage'),
+    host: Math.round(document.querySelector('#chart-host').getBoundingClientRect().width),
+    fits: !!c && Math.abs(c.getBoundingClientRect().width - c.parentElement.getBoundingClientRect().width) < 3,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    pressed: document.querySelector('#btn-ai').getAttribute('aria-pressed'),
+    title: document.querySelector('#ai-start-title').textContent,
+    focused: document.activeElement && document.activeElement.id,
+  };
+});
+const aiShut = await aiLayout();
+check(!aiShut.open && !aiShut.col && !aiShut.strip, 'the AI column starts closed', JSON.stringify(aiShut));
+
+await page.click('#btn-ai');
+await page.waitForTimeout(600);
+const aiOpen = await aiLayout();
+check(aiOpen.open && aiOpen.col === 360 && aiOpen.pressed === 'true',
+  'Ask AI opens a docked column 360px wide', JSON.stringify(aiOpen));
+check(!aiOpen.controls && aiOpen.strip === 56, 'and the controls fold to a 56px strip',
+  `controls ${aiOpen.controls}, strip ${aiOpen.strip}`);
+check(aiShut.stage - aiOpen.stage <= 360 - (aiShut.controls - 56) + 2,
+  'so the chart gives up only what the strip does not hand back', `${aiShut.stage} → ${aiOpen.stage}`);
+check(aiOpen.host !== aiShut.host && aiOpen.fits, 'and the chart re-measures to its new width',
+  `${aiShut.host} → ${aiOpen.host}`);
+check(aiOpen.title === 'Add your key to start', 'with no key, it says how to start', aiOpen.title);
+
+const aiReady = await page.evaluate(async () => {
+  const ai = await import('/js/studio/ai.js');
+  const before = ai.getSettings();
+  ai.saveSettings({ provider: 'groq' });
+  ai.setKey('groq', 'gsk-column', false);
+  await window.openCharts._paintAiCol();
+  const said = document.querySelector('#ai-start-title').textContent;
+  ai.removeKey('groq');
+  ai.saveSettings(before);
+  await window.openCharts._paintAiCol();
+  return { said, after: document.querySelector('#ai-start-title').textContent };
+});
+check(aiReady.said === 'Using Groq' && aiReady.after === 'Add your key to start',
+  'with a key, it names the provider it will use', JSON.stringify(aiReady));
+
+// The column's shade was once `.ai-scrim`, the settings dialog's backdrop
+// class, and hiding one hid the other: the dialog opened, invisible.
+const aiDialog = await page.evaluate(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('#ai-add-key').click();
+  await sleep(600);
+  const box = document.querySelector('.ai-settings');
+  const r = box && box.getBoundingClientRect();
+  const shown = !!r && r.width > 0 && r.height > 0 && box.contains(document.activeElement);
+  document.querySelector('.ai-done')?.click();
+  await sleep(150);
+  return { shown, gone: !document.querySelector('.ai-settings') };
+});
+check(aiDialog.shown && aiDialog.gone, 'Add a key opens the settings dialog where it can be seen, and Done closes it',
+  JSON.stringify(aiDialog));
+
+await page.evaluate(() => document.querySelector('#controls-strip').click());
+await page.waitForTimeout(500);
+const aiBoth = await aiLayout();
+check(aiBoth.controls > 200 && !aiBoth.strip && aiBoth.col === 360 && aiBoth.focused === 'controls',
+  'one click on the strip brings the controls back, beside the column', JSON.stringify(aiBoth));
+
+const aiGripBox = await page.locator('.ai-grip').boundingBox();
+await page.mouse.move(aiGripBox.x + aiGripBox.width / 2, aiGripBox.y + 300);
+await page.mouse.down();
+await page.mouse.move(aiGripBox.x + aiGripBox.width / 2 - 100, aiGripBox.y + 300, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+const aiWide = await aiLayout();
+check(aiWide.col >= 455 && aiWide.col <= 465, 'dragging its left edge leftwards widens it', String(aiWide.col));
+
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForTimeout(2200);
+const aiBack = await aiLayout();
+check(aiBack.open && aiBack.col === aiWide.col && aiBack.strip === 56,
+  'a reload reopens it at the width it was given, with the controls folded again', JSON.stringify(aiBack));
+
+await page.keyboard.press('Control+Shift+F');
+await page.waitForTimeout(500);
+const aiFocus = await aiLayout();
+check(!aiFocus.col && !aiFocus.strip && !aiFocus.sideways, 'focus mode hides it, strip and all', JSON.stringify(aiFocus));
+await page.click('#btn-ai');
+await page.waitForTimeout(500);
+const aiOutOfFocus = await page.evaluate(() => ({ focus: document.body.dataset.focus, ai: document.body.dataset.ai }));
+check(aiOutOfFocus.focus !== '1' && aiOutOfFocus.ai === 'open',
+  'and pressing Ask AI there leaves focus to show it, rather than closing it', JSON.stringify(aiOutOfFocus));
+
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+check((await aiLayout()).open, 'Escape leaves a docked column alone — it is not in the way');
+await page.keyboard.press('Control+i');
+await page.waitForTimeout(500);
+const aiKeyed = await aiLayout();
+check(!aiKeyed.open && !aiKeyed.col && aiKeyed.controls > 200 && aiKeyed.pressed === 'false',
+  'Ctrl+I closes it and the controls come back', JSON.stringify(aiKeyed));
+await page.keyboard.press('Control+i');
+await page.waitForTimeout(400);
+
+for (const width of [1280, 720, 390]) {
+  await page.setViewportSize({ width, height: 860 });
+  await page.waitForTimeout(500);
+  const at = await aiLayout();
+  const drawer = width <= 1024;
+  check(at.open && at.col > 0 && !at.sideways && (drawer ? !at.strip : at.strip === 56),
+    `open at ${width}px: ${drawer ? 'a drawer' : 'docked'}, and nothing scrolls sideways`, JSON.stringify(at));
+}
+await page.evaluate(() => document.querySelector('#ai-shade').click());
+await page.waitForTimeout(500);
+check(!(await aiLayout()).col, 'the drawer closes from the shade behind it');
+
+await page.evaluate(() => localStorage.setItem('opencharts.ai-open', 'open'));
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+check(!(await aiLayout()).open, 'on a narrow screen it does not open by itself over the chart');
+await page.goto(`${base}/studio.html?chart=bar-vertical&ai=1`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+check((await aiLayout()).open, 'unless the address asks for it');
+
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(`${base}/studio.html?chart=bar-vertical&embed=1`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+await page.keyboard.press('Control+i');
+await page.waitForTimeout(300);
+const aiEmbed = await page.evaluate(() => ({
+  ai: document.body.dataset.ai || '',
+  shown: getComputedStyle(document.querySelector('.ai-col')).display,
+}));
+check(!aiEmbed.ai && aiEmbed.shown === 'none', 'an embed never shows it, remembered or asked for', JSON.stringify(aiEmbed));
+
+await page.goto(`${base}/studio.html`, { waitUntil: 'networkidle' });
+check(await page.locator('.workspace-head a[href*="ai=1"]').count() === 1,
+  'the workspace page has a way in');
+
+await page.evaluate(() => ['opencharts.ai-open', 'opencharts.ai-w'].forEach((k) => localStorage.removeItem(k)));
+await page.setViewportSize({ width: 1280, height: 900 });
+console.log(`  ${green('✓')} ask AI — docked at ${aiOpen.col}px with the controls folded, a drawer below 1025px`);
+
 /* Undo and redo for the studio itself.
  *
  * The data grid has had them since it shipped, and they cover the table and

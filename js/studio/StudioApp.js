@@ -21,7 +21,7 @@ import { decodeSpec, buildShareUrl, URL_COMFORTABLE } from './share.js';
 import { takeHandOff } from './DataMatch.js';
 import { applyData } from './dataio.js';
 import { initMotion, markChanged } from './motion.js';
-import { mountControlsResize } from './resize.js';
+import { attachGrip, CONTROLS_GRIP, AI_GRIP } from './resize.js';
 import { tableMarkup } from './a11y.js';
 import { attachAnnotationDrags } from './annotate.js';
 import { captionHead, captionFoot, captionLines } from './caption.js';
@@ -40,6 +40,12 @@ const RAIL_KEY = 'opencharts.rail';
  * every group the reader had arranged.
  */
 const RAIL_MODE_KEY = 'opencharts.rail-mode';
+
+/** Whether the AI column was left open. */
+const AI_KEY = 'opencharts.ai-open';
+
+/** Wide enough for the AI column to sit beside the chart; below it, a drawer. */
+const aiDocked = () => window.matchMedia('(min-width: 1025px)').matches;
 
 /** How many steps of studio history to keep, matching the data grid's. */
 const HISTORY_LIMIT = 60;
@@ -85,9 +91,10 @@ export class StudioApp {
     this._buildRail();
     this._bindChrome();
     initMotion();
-    // The controls column carries a lot now; how wide it needs to be is the
-    // reader's call, not a number picked here.
-    mountControlsResize(this.controlsEl);
+    // The controls column carries a lot now, and a conversation wants room;
+    // how wide either needs to be is the reader's call, not a number picked here.
+    attachGrip(this.controlsEl, CONTROLS_GRIP);
+    attachGrip($('#ai-col'), AI_GRIP);
 
     // Re-render on width change; charts that draw to raw canvas need it, and
     // Chart.js handles its own resize but a rebuild keeps everything in step.
@@ -327,6 +334,41 @@ export class StudioApp {
     this._afterLayoutChange();
   }
 
+  /**
+   * Open or close the AI column. Docked, the controls fold to a strip so the
+   * chart keeps the width it had; one click on the strip brings them back, and
+   * they fold again the next time the column opens. As a drawer nothing folds.
+   */
+  _setAi(on) {
+    // Focus hides the column, so asking for it means leaving focus.
+    if (on && document.body.dataset.focus === '1') this._setFocus(false);
+    document.body.dataset.ai = on ? 'open' : '';
+    document.body.dataset.controls = on ? 'mini' : '';
+    $('#btn-ai')?.setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem(AI_KEY, on ? 'open' : 'closed'); } catch { /* not fatal */ }
+    if (on) this._paintAiCol();
+    this._afterLayoutChange();
+  }
+
+  /** Open it, or close it — but in focus it is hidden, so pressing it shows it. */
+  _toggleAi() {
+    this._setAi(document.body.dataset.ai !== 'open' || document.body.dataset.focus === '1');
+  }
+
+  /** What the column says before there is a conversation in it. */
+  async _paintAiCol() {
+    // Loaded with the column: nobody who never opens it should pay for it.
+    const [{ currentConfig }, { providerById }] = await Promise.all([import('./ai.js'), import('./ai-providers.js')]);
+    const cfg = currentConfig();
+    const p = providerById(cfg.provider);
+    const ready = !!p && !p.unavailable && (p.keyless || !!cfg.key);
+    $('#ai-start-title').textContent = ready ? `Using ${p.name}` : 'Add your key to start';
+    $('#ai-start-text').textContent = ready
+      ? `${cfg.model ? `Model: ${cfg.model}. ` : ''}Asking it for a chart is the next thing to arrive here.`
+      : 'Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.';
+    $('#ai-add-key').textContent = ready ? 'Change provider or key' : 'Add a key';
+  }
+
   /** Re-measure once the chrome has finished moving. */
   _afterLayoutChange() {
     clearTimeout(this._layoutTimer);
@@ -360,7 +402,28 @@ export class StudioApp {
     $('#btn-save')?.addEventListener('click', () => this._save());
     $('#chart-id')?.addEventListener('click', () => this._copyChartId());
     // Loaded on the first click: nobody who never opens it should pay for it.
-    $('#btn-ai-settings')?.addEventListener('click', async () => (await import('./AiSettings.js')).openAiSettings());
+    const aiSettings = async () => {
+      await (await import('./AiSettings.js')).openAiSettings();
+      this._paintAiCol();
+    };
+    $('#btn-ai-settings')?.addEventListener('click', aiSettings);
+    $('#ai-add-key')?.addEventListener('click', aiSettings);
+    $('#btn-ai')?.addEventListener('click', () => this._toggleAi());
+    $('#ai-close')?.addEventListener('click', () => this._setAi(false));
+    $('#ai-shade')?.addEventListener('click', () => this._setAi(false));
+    $('#controls-strip')?.addEventListener('click', () => {
+      document.body.dataset.controls = '';
+      // The strip is gone once clicked; focus goes where the controls are.
+      this.controlsEl.focus({ preventScroll: true });
+      this._afterLayoutChange();
+    });
+    // An embed is somebody else's page showing a chart, never a chat. A drawer
+    // that opened by itself would cover the chart on a phone, so only the
+    // docked column is restored — unless the address asked for it.
+    const embed = document.documentElement.hasAttribute('data-embed');
+    let savedAi = null;
+    try { savedAi = localStorage.getItem(AI_KEY); } catch { /* not fatal */ }
+    if (!embed && (/[?&]ai=1(&|$)/.test(location.search) || (savedAi === 'open' && aiDocked()))) this._setAi(true);
     // A draft still waiting on its debounce must not be lost with the tab.
     window.addEventListener('pagehide', () => this._flushDraft());
     $('#btn-embed')?.addEventListener('click', () => this._embed());
@@ -392,6 +455,8 @@ export class StudioApp {
       this._closeRailDrawer();
       // Escape is the way out of a mode you may have entered by accident.
       if (document.body.dataset.focus === '1') this._setFocus(false);
+      // A drawer over the page is one too; a docked column is not in the way.
+      if (document.body.dataset.ai === 'open' && !aiDocked()) this._setAi(false);
     });
 
     document.addEventListener('keydown', (e) => {
@@ -399,6 +464,12 @@ export class StudioApp {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         this._setFocus(document.body.dataset.focus !== '1');
+        return;
+      }
+      // So does Ctrl+I, which is how the column is left while typing in it.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i' && !embed) {
+        e.preventDefault();
+        this._toggleAi();
         return;
       }
       // `e.target` is not always an Element — a key event dispatched at the
