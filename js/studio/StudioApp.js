@@ -346,13 +346,41 @@ export class StudioApp {
     document.body.dataset.controls = on ? 'mini' : '';
     $('#btn-ai')?.setAttribute('aria-pressed', String(on));
     try { localStorage.setItem(AI_KEY, on ? 'open' : 'closed'); } catch { /* not fatal */ }
-    if (on) this._paintAiCol();
+    if (on) { this._paintAiCol(); this._mountAiPanel(); }
     this._afterLayoutChange();
   }
 
   /** Open it, or close it — but in focus it is hidden, so pressing it shows it. */
   _toggleAi() {
-    this._setAi(document.body.dataset.ai !== 'open' || document.body.dataset.focus === '1');
+    const on = document.body.dataset.ai !== 'open' || document.body.dataset.focus === '1';
+    this._setAi(on);
+    // Asked for by a press, so the box takes the cursor. Restored on load, it does not.
+    if (on) this._mountAiPanel().then((p) => p && p.focus());
+  }
+
+  /** The conversation, loaded the first time the column opens. */
+  _mountAiPanel() {
+    this._aiPanel ||= import('./AiPanel.js')
+      .then(({ AiPanel }) => new AiPanel($('#ai-col'), {
+        current: () => ({ def: this.def, spec: this.spec }),
+        openMade: (entry) => this._openMade(entry),
+        openSettings: () => this._aiSettings(),
+      }))
+      .catch((e) => { this._aiPanel = null; toast(`Ask AI could not load: ${e.message}`, 'bad'); return null; });
+    return this._aiPanel;
+  }
+
+  /** Open a chart the AI made: as the draft it was kept as, or as it is if keeping failed. */
+  _openMade(entry) {
+    this.load(entry.chart, { shared: entry.spec, savedId: entry.id || null });
+    if (entry.id) this._kept(entry);
+    // A drawer covers the chart it just opened; Ask AI brings the conversation back.
+    if (!aiDocked()) this._setAi(false);
+  }
+
+  async _aiSettings() {
+    await (await import('./AiSettings.js')).openAiSettings();
+    this._paintAiCol();
   }
 
   /** What the column says before there is a conversation in it. */
@@ -364,7 +392,7 @@ export class StudioApp {
     const ready = !!p && !p.unavailable && (p.keyless || !!cfg.key);
     $('#ai-start-title').textContent = ready ? `Using ${p.name}` : 'Add your key to start';
     $('#ai-start-text').textContent = ready
-      ? `${cfg.model ? `Model: ${cfg.model}. ` : ''}Asking it for a chart is the next thing to arrive here.`
+      ? `${cfg.model ? `Model: ${cfg.model}. ` : ''}Attach a file, paste a table or give a link to one, and say what you want to see. Without one it works on the open chart's data.`
       : 'Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.';
     $('#ai-add-key').textContent = ready ? 'Change provider or key' : 'Add a key';
   }
@@ -402,12 +430,8 @@ export class StudioApp {
     $('#btn-save')?.addEventListener('click', () => this._save());
     $('#chart-id')?.addEventListener('click', () => this._copyChartId());
     // Loaded on the first click: nobody who never opens it should pay for it.
-    const aiSettings = async () => {
-      await (await import('./AiSettings.js')).openAiSettings();
-      this._paintAiCol();
-    };
-    $('#btn-ai-settings')?.addEventListener('click', aiSettings);
-    $('#ai-add-key')?.addEventListener('click', aiSettings);
+    $('#btn-ai-settings')?.addEventListener('click', () => this._aiSettings());
+    $('#ai-add-key')?.addEventListener('click', () => this._aiSettings());
     $('#btn-ai')?.addEventListener('click', () => this._toggleAi());
     $('#ai-close')?.addEventListener('click', () => this._setAi(false));
     $('#ai-shade')?.addEventListener('click', () => this._setAi(false));
