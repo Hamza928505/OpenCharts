@@ -302,3 +302,27 @@ export const ASSETS = {
 
 /** Every vendored asset, for the gallery credits. */
 export const ALL_ASSETS = Object.values(ASSETS);
+
+/**
+ * Vendored code the studio itself runs and no chart does.
+ *
+ * Not in `LIBRARIES` for the reason the flag set is not: no export names it,
+ * so `dependenciesFor()` must never return it and the footer's library tally
+ * must not count it. It is still credited, by path, from here.
+ */
+export const STUDIO_CODE = {
+  anthropicSdk: {
+    key: 'anthropicSdk',
+    kind: 'studio',
+    name: 'Anthropic TypeScript SDK',
+    version: '1.8.0',
+    license: 'Apache-2.0',
+    provider: 'npm',
+    homepage: 'https://github.com/anthropics/anthropic-sdk-typescript',
+    url: null,
+    local: 'lib/anthropic-sdk.mjs',
+    role: 'Talks to Claude when a reader picks Anthropic and adds their own key; loaded only then. Bundled with its dependencies by tools/vendor-anthropic.mjs',
+  },
+};
+
+export const ALL_STUDIO_CODE = Object.values(STUDIO_CODE);

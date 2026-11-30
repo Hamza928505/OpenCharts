@@ -2425,6 +2425,70 @@ Three things it has to get right, each checked:
   either way: it illustrates the shape, and replacing it with the reader's own
   rows would leave the brief with no statement of the format at all.
 
+### Connecting to an AI
+
+Ask AI runs on **the reader's own key, from their browser, with the provider
+they choose**. There is no server of ours, which is what lets a static site do
+this at all — and why the AI chat removed in `86e4e8d` (it needed a local
+bridge) can come back. `AI settings` in the studio header opens the dialog
+(`AiSettings.js`); the key lives in `ai.js`; `ai-providers.js` does the
+talking.
+
+**One internal shape, two adapters.** Nothing above `ai-providers.js` sees a
+wire format: a tool is `{ name, description, schema }`, a turn is `user`,
+`assistant` (`text`, `toolCalls`, and `raw` for Claude) or `tool` (`results`),
+and a reply is `{ text, toolCalls, stop, model }`. The Anthropic adapter uses
+the official SDK; every other provider — Gemini, Groq, OpenRouter, Mistral,
+Ollama and any custom address — answers the OpenAI-compatible
+`chat/completions`, so one `fetch` covers them. The suite runs one scripted
+conversation through both and requires the same tool call back.
+
+Six things it holds to, each checked:
+
+- **A key goes only to its own provider.** The address comes from the preset,
+  never from the reader, except under Custom — and a custom address owns its
+  key: changing the address forgets the key typed for the old one.
+- **A key is memory unless remembered**, and then plain text in localStorage,
+  which the dialog says in those words. There is no pretend encryption: a key
+  this page can read back, any script on it can. No key reaches a spec, a
+  share link, the shelf or an export, and the suite searches all of them.
+- **No key, no request.** Checked before anything is sent.
+- **Models are listed from the provider, not written down here**, because the
+  names change faster than this file. Embedding, speech and image models are
+  dropped by name; OpenRouter offers only models whose `supported_parameters`
+  include `tools`, since a model that cannot call a tool cannot make a chart.
+  Anthropic is the exception, with its three models listed.
+- **A rate limit is waited out once, out loud.** `onWait(seconds)` is told
+  before the wait, so the page can say it; past `MAX_WAIT` the provider's
+  answer is returned instead. The SDK's own retries are off for the same
+  reason — a silent retry is a stall nobody can explain.
+- **A model that turns tools down says to pick another**, rather than failing
+  with whatever the provider's error happened to be.
+
+**NVIDIA is listed and cannot be chosen.** `integrate.api.nvidia.com` sends no
+CORS headers, so no web page can call it; the option says so and points at
+OpenRouter's Nemotron models or a proxy under Custom. **Ollama** needs
+`OLLAMA_ORIGINS` set to the site's address, and its preset says that too.
+
+Claude requests use adaptive thinking, an explicit `effort`, top-level
+`cache_control`, `eager_input_streaming` on every tool, and
+`fallbacks: 'default'` under `server-side-fallback-2026-07-01` — except on
+Haiku, which has no server-side fallback and rejects one. **SDK 1.x sends an
+API key as `Authorization: Bearer`, not `x-api-key`**, which is worth knowing
+before reading a captured request and concluding the key went missing.
+
+The SDK is `lib/anthropic-sdk.mjs`, one module bundled with its dependencies
+by `tools/vendor-anthropic.mjs` (esbuild in a temporary folder — the site
+keeps no build step). It is credited from `STUDIO_CODE` in `cdn.js`, a third
+table beside `LIBRARIES` and `ASSETS`: no chart loads it and no export names
+it, so it must not inflate the library tally either. It loads through
+`import()` the first time a reader talks to Claude, and nobody else pays its
+390KB. Pin a release at least two weeks old.
+
+The suite's AI checks run on **a page of their own**, with every provider host
+routed: a provider answering 429 is the point of one check, and the browser
+logs that as a console error the main page's check would rightly refuse.
+
 ### The choose-chart skill
 
 `.claude/skills/choose-chart/` is a Claude Code skill: an assistant working in
@@ -2858,6 +2922,9 @@ the values it changed are shown by the series widget next door.
 | `reference.js` | Lines at a value — mean, median, target, moving average, trend — as extra Chart.js datasets, and the sentences that say their numbers |
 | `CodePanel.js` | HTML/CSS/JS/Standalone/AI Prompt/Spec/Colours tabs, copy, download, paste-a-spec, undo/redo |
 | `prompt.js` | The AI brief — the chart's format, current table and code, as one copyable message |
+| `ai-providers.js` | The provider presets and the two adapters — the Anthropic SDK and one OpenAI-compatible `fetch` — behind one shape for tools, turns and replies |
+| `ai.js` | Which provider and model, and the reader's key: in memory, or in localStorage only when remembered |
+| `AiSettings.js` | The AI settings dialog — provider, key, model, Test, and what is sent where |
 | `StudioApp.js` | Studio page orchestration |
 | `GalleryApp.js` | Gallery grid with lazy live previews — of the reader's own table once they bring one — and the per-tile prompt button |
 | `highlight.js` | Small syntax highlighter for the code panel |
@@ -3057,6 +3124,10 @@ No npm install. The studio pages load:
   sankey, matrix, treemap and boxplot plugins, topojson-client, Arquero and
   Apache ECharts; the map atlas from `data/countries-110m.json`. The site
   makes no third-party request; only exported code names CDN URLs
+- The Anthropic SDK from `lib/anthropic-sdk.mjs`, through `import()`, only
+  when a reader picks Anthropic in AI settings. The one third-party request
+  the site makes on its own account is to the AI provider a reader adds,
+  with that reader's key
 - System font fallbacks for the interface; no third-party font request at page load
 
 Bootstrap and SweetAlert2 have been **removed from the project entirely** — the

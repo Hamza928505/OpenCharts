@@ -37,6 +37,21 @@ ECharts' NOTICE and D3 subcomponent license, are preserved in
 [`lib/licenses/`](lib/licenses/). Refresh these copies with
 `node tools/vendor-libraries.mjs`.
 
+## Bundled for the studio itself
+
+| Library | Version | Licence | Copyright |
+|---|---|---|---|
+| [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) | 1.8.0 | Apache-2.0 | Copyright Anthropic, PBC |
+| [@opentelemetry/api](https://github.com/open-telemetry/opentelemetry-js) (bundled with it) | 1.10.0 | Apache-2.0 | The OpenTelemetry Authors |
+| [standardwebhooks](https://github.com/standard-webhooks/standard-webhooks) (bundled with it) | 1.3.0 | MIT | Standard Webhooks |
+| [@stablelib/base64](https://github.com/StableLib/stablelib) (bundled with it) | 1.0.1 | MIT | Copyright (C) 2016 Dmitry Chestnykh |
+| [fast-sha256](https://github.com/dchest/fast-sha256-js) (bundled with it) | 1.3.0 | Unlicense | public domain |
+
+`lib/anthropic-sdk.mjs` is the SDK and its dependencies bundled into one
+browser module by `tools/vendor-anthropic.mjs`. The studio loads it only when a
+reader chooses Anthropic in AI settings; no chart uses it and no export names
+it. Each bundled package's licence is kept in `lib/licenses/anthropic-sdk-*`.
+
 `world-atlas` is boundary *data* rather than a script. Its `countries-110m.json`
 is committed as `data/countries-110m.json` and served from the site's own
 origin, so opening a map contacts no third party; an exported map fetches the
