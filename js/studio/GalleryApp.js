@@ -10,7 +10,7 @@
 import { CHARTS, CATEGORIES, CATEGORY_ORDER, CHART_COUNT, searchCharts, newSpec, engineTally } from './registry.js';
 import { renderChart, destroyInstance, generateCode } from './engines.js';
 import { prefetchLibraries } from './loader.js';
-import { ALL_LIBRARIES, ALL_ASSETS } from './cdn.js';
+import { ALL_LIBRARIES, ALL_ASSETS, ALL_STUDIO_CODE } from './cdn.js';
 import { mountThemeToggle, onThemeChange } from './theme.js';
 import { escapeHtml } from './StudioApp.js';
 import { parseTable, applyData, toCSV, transposeTable, repeatsDrawnApart } from './dataio.js';
@@ -1016,7 +1016,7 @@ export class GalleryApp {
 export function renderCredits(libsHost, tallyHost) {
   if (libsHost) {
     libsHost.innerHTML = '';
-    [...ALL_LIBRARIES, ...ALL_ASSETS].forEach((lib) => {
+    [...ALL_LIBRARIES, ...ALL_ASSETS, ...ALL_STUDIO_CODE].forEach((lib) => {
       const row = document.createElement('div');
       row.className = 'foot-lib';
       const where = lib.url || lib.local || '';

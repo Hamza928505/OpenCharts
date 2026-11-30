@@ -359,6 +359,8 @@ export class StudioApp {
     $('#btn-share')?.addEventListener('click', () => this._share());
     $('#btn-save')?.addEventListener('click', () => this._save());
     $('#chart-id')?.addEventListener('click', () => this._copyChartId());
+    // Loaded on the first click: nobody who never opens it should pay for it.
+    $('#btn-ai-settings')?.addEventListener('click', async () => (await import('./AiSettings.js')).openAiSettings());
     // A draft still waiting on its debounce must not be lost with the tab.
     window.addEventListener('pagehide', () => this._flushDraft());
     $('#btn-embed')?.addEventListener('click', () => this._embed());

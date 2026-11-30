@@ -6126,6 +6126,247 @@ const embedKept = await page.evaluate(async () => {
 check(embedKept.n === 0 && embedKept.chip === 'none', 'an embedded chart keeps nothing on the reader\'s shelf and shows no ID', JSON.stringify(embedKept));
 console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft from the first edit, saved by hand`);
 
+/* Suite — connecting to an AI with the reader's own key.
+ *
+ * Every provider host is a route here, so no real key is ever needed and no
+ * request leaves the machine. It runs on a page of its own: a provider that
+ * answers 429 is the point of one check, and the browser logs that as an
+ * error the main page's console check would rightly refuse. */
+{
+  const aiPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const aiErrors = [];
+  aiPage.on('pageerror', (e) => aiErrors.push(String(e.message)));
+  const seen = [];
+  const cors = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after' };
+  const json = (route, status, body, headers = {}) => route.fulfill({ status, headers: { ...cors, ...headers }, contentType: 'application/json', body: JSON.stringify(body) });
+  const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  const toolReply = (model) => ({ model, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: 'Drawing it.', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'make_chart', arguments: '{"chart":"bar-vertical"}' } }] } }] });
+  const okReply = (model) => ({ model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }] });
+  let limited = 0;
+
+  await aiPage.route('https://api.anthropic.com/**', async (route) => {
+    const q = route.request();
+    const h = await q.allHeaders();
+    // SDK 1.x sends an API key as a bearer token, not as x-api-key.
+    seen.push({ host: 'anthropic', key: h.authorization, browser: h['anthropic-dangerous-direct-browser-access'], beta: h['anthropic-beta'] || '', body: q.postDataJSON() });
+    route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: sse([
+      { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Drawing it.' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'make_chart', input: {} } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"chart":"bar-vertical"}' } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 12 } },
+      { type: 'message_stop' },
+    ]) });
+  });
+  await aiPage.route('https://api.groq.com/**', async (route) => {
+    const q = route.request();
+    const h = await q.allHeaders();
+    const path = new URL(q.url()).pathname;
+    const body = q.method() === 'POST' ? q.postDataJSON() : null;
+    seen.push({ host: 'groq', key: h.authorization, path, body });
+    if (path.endsWith('/models')) return json(route, 200, { data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'openai/gpt-oss-120b' }, { id: 'whisper-large-v3' }] });
+    if (body.model === 'rate-limited' && limited++ === 0) return json(route, 429, { error: { message: 'Rate limit reached' } }, { 'retry-after': '1' });
+    if (body.model === 'no-tools') return json(route, 400, { error: { message: 'This model does not support tool use.' } });
+    return json(route, 200, body.tools ? toolReply(body.model) : okReply(body.model));
+  });
+  await aiPage.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const q = route.request();
+    const h = await q.allHeaders();
+    const path = new URL(q.url()).pathname;
+    seen.push({ host: 'gemini', key: h.authorization, path });
+    if (path.endsWith('/models')) return json(route, 200, { data: [{ id: 'models/gemini-embedding-001' }, { id: 'models/gemini-pro' }, { id: 'models/gemini-flash' }] });
+    return json(route, 200, okReply('gemini-flash'));
+  });
+  await aiPage.route('https://openrouter.ai/**', async (route) => {
+    const h = await route.request().allHeaders();
+    seen.push({ host: 'openrouter', key: h.authorization });
+    return json(route, 200, { data: [
+      { id: 'nvidia/nemotron-nano:free', supported_parameters: ['tools', 'temperature'] },
+      { id: 'some/chat-only:free', supported_parameters: ['temperature'] },
+      { id: 'paid/model', supported_parameters: ['tools'] },
+    ] });
+  });
+  await aiPage.route('http://localhost:11434/**', (route) => json(route, 200, { data: [{ id: 'llama3.1' }] }));
+
+  await aiPage.goto(`${base}/studio.html?chart=bar-vertical`, { waitUntil: 'networkidle' });
+  await aiPage.waitForTimeout(800);
+  const ai = await aiPage.evaluate(async () => {
+    const P = await import('/js/studio/ai-providers.js');
+    const K = await import('/js/studio/ai.js');
+    const tools = [{ name: 'make_chart', description: 'Draw a chart', schema: { type: 'object', properties: { chart: { type: 'string' } }, required: ['chart'] } }];
+    const messages = [{ role: 'user', content: 'Revenue by region as bars' }];
+    const shape = (r) => ({ stop: r.stop, text: r.text, calls: r.toolCalls.map((c) => ({ name: c.name, input: c.input })) });
+    const out = {};
+
+    // One script, both adapters, one answer.
+    const claude = await P.chat({ provider: 'anthropic', key: 'sk-ant-claude' }, { system: 'rules', messages, tools });
+    const groq = await P.chat({ provider: 'groq', key: 'gsk-groq', model: 'openai/gpt-oss-120b' }, { system: 'rules', messages, tools });
+    out.claude = shape(claude);
+    out.same = JSON.stringify(shape(claude)) === JSON.stringify(shape(groq));
+    // The tool's answer goes back in each provider's own shape.
+    await P.chat({ provider: 'anthropic', key: 'sk-ant-claude' }, { messages: [...messages, { role: 'assistant', text: claude.text, toolCalls: claude.toolCalls, raw: claude.raw }, { role: 'tool', results: [{ id: claude.toolCalls[0].id, content: 'drawn' }] }], tools });
+    await P.chat({ provider: 'groq', key: 'gsk-groq', model: 'openai/gpt-oss-120b' }, { messages: [...messages, { role: 'assistant', text: groq.text, toolCalls: groq.toolCalls }, { role: 'tool', results: [{ id: groq.toolCalls[0].id, content: 'drawn' }] }], tools });
+
+    // No key, no request; then the key, and one request.
+    try { await P.chat({ provider: 'gemini', model: 'gemini-flash' }, { messages }); out.noKey = 'sent'; } catch (e) { out.noKey = e.kind; }
+    await P.chat({ provider: 'gemini', key: 'AIza-gemini', model: 'gemini-flash' }, { messages });
+
+    // A rate limit is waited out once, and said out loud first.
+    let waited = null;
+    const t0 = performance.now();
+    const limitedReply = await P.chat({ provider: 'groq', key: 'gsk-groq', model: 'rate-limited' }, { messages }, { onWait: (s) => { waited = s; } });
+    out.rate = { waited, text: limitedReply.text, ms: Math.round(performance.now() - t0) };
+    try { await P.chat({ provider: 'groq', key: 'gsk-groq', model: 'no-tools' }, { messages, tools }); out.noTools = 'drawn'; } catch (e) { out.noTools = e.message; }
+    try { await P.chat({ provider: 'nvidia', key: 'nv', model: 'm' }, { messages }); out.nvidia = 'sent'; } catch (e) { out.nvidia = e.kind; }
+
+    // Models come from the provider, and only the ones that can chat.
+    out.groqModels = (await P.listModels({ provider: 'groq', key: 'gsk-groq' })).map((m) => m.id);
+    out.groqSuggest = P.suggestModel('groq', out.groqModels.map((id) => ({ id })));
+    out.geminiModels = (await P.listModels({ provider: 'gemini', key: 'AIza-gemini' })).map((m) => m.id);
+    out.openrouter = await P.listModels({ provider: 'openrouter', key: 'sk-or-router' });
+
+    out.bases = ['file:///etc/passwd', 'javascript:alert(1)', 'http://example.com/v1', 'https://u:p@proxy.example/v1', 'http://localhost:1234/v1/', 'https://proxy.example/v1']
+      .map((b) => P.checkBase(b).ok);
+
+    // A key stays in memory unless it is remembered, and goes when removed.
+    const stored = (s) => Object.keys(localStorage).some((k) => (localStorage.getItem(k) || '').includes(s));
+    K.setKey('groq', 'gsk-memory-only', false);
+    out.memory = { got: K.getKey('groq') === 'gsk-memory-only', stored: stored('gsk-memory-only') };
+    K.setKey('groq', 'gsk-remembered', true);
+    out.remembered = stored('gsk-remembered');
+    K.removeKey('groq');
+    out.removed = !K.getKey('groq') && !stored('gsk-remembered');
+    // A custom address owns its key.
+    K.saveSettings({ base: 'https://a.example/v1' });
+    K.setKey('custom', 'sk-for-a', true);
+    K.setCustomBase('https://b.example/v1');
+    out.customForgot = !K.getKey('custom') && !stored('sk-for-a');
+
+    // No key reaches anything the studio hands to somebody else.
+    const secret = 'sk-ant-never-shared-0451';
+    K.setKey('anthropic', secret, true);
+    const app = window.openCharts;
+    app.spec.labels[0] = 'Leak check';
+    app._onEdit();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const { buildShareUrl } = await import('/js/studio/share.js');
+    const { generateCode } = await import('/js/studio/engines.js');
+    const { exportShelf } = await import('/js/studio/shelf.js');
+    const places = {
+      spec: JSON.stringify(app.spec),
+      share: await buildShareUrl(app.def.id, app.spec),
+      shelf: exportShelf(),
+      code: JSON.stringify(generateCode(app.def, app.spec)),
+      address: location.href,
+    };
+    out.leaks = Object.entries(places).filter(([, v]) => v.includes(secret)).map(([k]) => k);
+    K.removeKey('anthropic');
+    return out;
+  });
+
+  const anthropic = seen.filter((s) => s.host === 'anthropic');
+  const groqSent = seen.filter((s) => s.host === 'groq' && s.body);
+  check(ai.same && ai.claude.stop === 'tool' && ai.claude.calls[0].input.chart === 'bar-vertical',
+    'the Claude SDK and an OpenAI-compatible provider give the same tool call', JSON.stringify(ai.claude));
+  check(anthropic.length === 2 && anthropic.every((s) => s.key === 'Bearer sk-ant-claude' && s.browser === 'true'),
+    'Claude is called from the browser with its own key and the direct-access header');
+  check(anthropic[0].body.thinking.type === 'adaptive' && anthropic[0].body.fallbacks === 'default'
+    && /server-side-fallback-2026-07-01/.test(anthropic[0].beta) && anthropic[0].body.tools[0].eager_input_streaming === true
+    && anthropic[0].body.model === 'claude-opus-5-5',
+  'with adaptive thinking, the default fallback, and tool input streamed', JSON.stringify({ beta: anthropic[0].beta, model: anthropic[0].body.model }));
+  check(anthropic[1].body.messages[2].content[0].type === 'tool_result' && anthropic[1].body.messages[1].content.some((b) => b.type === 'tool_use'),
+    'a tool result goes back to Claude after its own turn, unchanged');
+  const groqFollow = groqSent.find((s) => s.body.messages.some((m) => m.role === 'tool'));
+  check(!!groqFollow && groqFollow.body.messages.find((m) => m.role === 'tool').tool_call_id === 'call_1'
+    && groqFollow.body.messages.find((m) => m.tool_calls).tool_calls[0].function.name === 'make_chart',
+  'and to an OpenAI-compatible provider as a tool message');
+  check(ai.noKey === 'key' && seen.filter((s) => s.host === 'gemini' && !/models$/.test(s.path)).length === 1,
+    'no key, no request', ai.noKey);
+  const keyOf = { anthropic: /^Bearer sk-ant-/, groq: /^Bearer gsk-/, gemini: /^Bearer AIza-/, openrouter: /^Bearer sk-or-/ };
+  const strays = seen.filter((s) => !keyOf[s.host].test(s.key || ''));
+  check(!strays.length, 'each key reaches only its own provider', JSON.stringify(strays.map((s) => [s.host, s.key])));
+  check(ai.rate.waited === 1 && ai.rate.text === 'OK' && ai.rate.ms >= 900,
+    'a rate limit is waited out once, for as long as the provider asked, and said first', JSON.stringify(ai.rate));
+  check(/can’t use tools\. Pick another/.test(ai.noTools), 'a model that refuses tools says to pick another', ai.noTools);
+  check(ai.nvidia === 'setup', 'NVIDIA is refused before anything is sent');
+  check(ai.groqModels.join() === 'llama-3.3-70b-versatile,openai/gpt-oss-120b' && ai.groqSuggest === 'openai/gpt-oss-120b',
+    'models are listed from the provider, without the ones that cannot chat', ai.groqModels.join());
+  check(ai.geminiModels.join() === 'gemini-flash,gemini-pro', 'Gemini’s model names lose their prefix', ai.geminiModels.join());
+  check(ai.openrouter.length === 2 && ai.openrouter.every((m) => m.id !== 'some/chat-only:free')
+    && ai.openrouter.find((m) => m.id === 'nvidia/nemotron-nano:free').free,
+  'OpenRouter offers only models that can call tools, and marks the free ones', JSON.stringify(ai.openrouter));
+  check(JSON.stringify(ai.bases) === '[false,false,false,false,true,true]',
+    'a custom address is https, or http on this computer, with no password in it', JSON.stringify(ai.bases));
+  check(ai.memory.got && !ai.memory.stored && ai.remembered && ai.removed,
+    'a key is kept in memory unless remembered, and Remove takes it away', JSON.stringify(ai.memory));
+  check(ai.customForgot, 'a new custom address forgets the key typed for the old one');
+  check(!ai.leaks.length, 'no key reaches the spec, a share link, the shelf, an export or the address', ai.leaks.join(', '));
+
+  // The dialog.
+  const dlg = await aiPage.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (const k of Object.keys(localStorage)) if (k.startsWith('opencharts.ai')) localStorage.removeItem(k);
+    document.querySelector('#btn-ai-settings').click();
+    await sleep(600);
+    const box = document.querySelector('.ai-settings');
+    const out = { open: !!box };
+    if (!box) return out;
+    out.options = [...box.querySelectorAll('.ai-provider option')].map((o) => `${o.value}${o.disabled ? '-' : ''}`).join();
+    const sel = box.querySelector('.ai-provider');
+    const pick = async (id) => { sel.value = id; sel.dispatchEvent(new Event('change')); await sleep(300); };
+    await pick('groq');
+    out.link = box.querySelector('.ai-about a') && box.querySelector('.ai-about a').href;
+    out.free = !!box.querySelector('.ai-about .ai-free');
+    const key = box.querySelector('.ai-key');
+    out.masked = key.type === 'password';
+    key.value = 'gsk-dialog';
+    key.dispatchEvent(new Event('input'));
+    await sleep(1000);
+    out.models = [...box.querySelectorAll('datalist option')].map((o) => o.value).join();
+    out.model = box.querySelector('.ai-model').value;
+    out.notStored = !Object.values({ ...localStorage }).some((v) => v.includes('gsk-dialog'));
+    box.querySelector('.ai-test').click();
+    await sleep(600);
+    out.test = box.querySelector('.ai-test-result').textContent;
+    box.querySelector('.ai-show').click();
+    out.shown = key.type === 'text';
+    box.querySelector('.ai-remember').click();
+    out.rememberedNow = Object.values({ ...localStorage }).some((v) => v.includes('gsk-dialog'));
+    box.querySelector('.ai-remove').click();
+    out.removed = key.value === '' && !Object.values({ ...localStorage }).some((v) => v.includes('gsk-dialog'));
+    await pick('gemini');
+    out.geminiTerms = /improve its products/.test(box.querySelector('.ai-sends-text').textContent);
+    await pick('ollama');
+    out.ollama = box.querySelector('.ai-key-block').hidden && /stays on this computer/.test(box.querySelector('.ai-sends-text').textContent);
+    await pick('custom');
+    out.customBase = !box.querySelector('.field:has(.ai-base)').hidden;
+    out.focusInside = box.contains(document.activeElement);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(100);
+    out.closed = !document.querySelector('.ai-settings');
+    out.provider = JSON.parse(localStorage.getItem('opencharts.ai') || '{}').provider;
+    return out;
+  });
+  check(dlg.open, 'AI settings opens a dialog from the studio');
+  check(dlg.options === 'gemini,groq,openrouter,mistral,ollama,anthropic,custom,nvidia-',
+    'it offers the free providers first, Claude and a custom address, and NVIDIA greyed out', dlg.options);
+  check(dlg.free && dlg.link === 'https://console.groq.com/keys', 'a provider shows its free tier and where to get a key', dlg.link);
+  check(dlg.masked && dlg.models === 'llama-3.3-70b-versatile,openai/gpt-oss-120b' && dlg.model === 'openai/gpt-oss-120b',
+    'a pasted key loads the model list, and the suggested model is picked', `${dlg.models} → ${dlg.model}`);
+  check(dlg.notStored && dlg.rememberedNow && dlg.removed, 'the key is stored only when Remember is ticked, and Remove clears it');
+  check(/^Works · \d+\.\d s · openai\/gpt-oss-120b$/.test(dlg.test), 'Test reports the time and the model', dlg.test);
+  check(dlg.shown, 'Show reveals the key');
+  check(dlg.geminiTerms && dlg.ollama && dlg.customBase, 'what is sent is said per provider, and Ollama and Custom ask for what they need');
+  check(dlg.focusInside && dlg.closed && dlg.provider === 'custom', 'Escape closes it, and the choice is remembered without a key', dlg.provider);
+  check(!aiErrors.length, 'nothing threw on the AI page', aiErrors.slice(0, 2).join(' | '));
+  await aiPage.close();
+  console.log(`  ${green('✓')} AI providers — two adapters, own keys, rate limits, the settings dialog`);
+}
+
 /* Suite — colour by value.
  *
  * "Bars above target green, below red"; "shade by size". A rule is built in

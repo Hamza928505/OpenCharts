@@ -26,7 +26,9 @@
   <h2>Optional network actions</h2>
   <ul>
     <li>If you enter a data URL, your browser requests that address. The destination may receive normal connection details.</li>
-    <li>Every library and data file the site uses, map boundaries included, is served from the site itself. Apart from a data URL you enter, no third-party service is contacted while you use it.</li>
+    <li>If you add an AI provider in the studio’s AI settings, your browser sends requests to that provider, with your key: the list of its models once a key is in, a one-word request when you press Test, and, when you use Ask AI, your messages, a short profile of your table and up to 40 of its rows, more only when the model asks. There is no OpenCharts server in between. What the provider keeps is set by its own terms; Google’s free Gemini tier, for one, uses what you send to improve its products. Ollama runs on your own computer, and nothing it is sent leaves it.</li>
+    <li>Your AI key is held in this tab’s memory and forgotten when the tab closes, unless you tick Remember, which keeps it as plain text in this browser’s local storage. It is never put in a chart, a share link, a saved chart or an export. Remove key deletes it.</li>
+    <li>Every library and data file the site uses, map boundaries included, is served from the site itself. Apart from a data URL you enter and an AI provider you add, no third-party service is contacted while you use it.</li>
     <li>Exported charts are your own files: they load their libraries from the public CDN named in their code.</li>
     <li>The site does not include advertising or analytics scripts. Your hosting provider may maintain ordinary server logs under its own policy.</li>
   </ul>
