@@ -5986,6 +5986,146 @@ check(strip.asked && strip.removed, 'Remove asks first, then removes');
 check(strip.emptyState, 'an empty shelf is one line saying how to fill it, with Import still reachable');
 console.log(`  ${green('✓')} shelf — save, reopen, rename, export, import, cap, remove`);
 
+/* Suite — every open chart has an ID.
+ *
+ * "Update chart X" needs an X before anybody has pressed Save. The studio
+ * mints an id on open and keeps the chart as a draft from its first edit —
+ * and only from its first edit, because walking the rail must not fill the
+ * shelf with examples. */
+await page.goto(`${base}/studio.html?chart=bar-vertical`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1200);
+const ids = await page.evaluate(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const app = window.openCharts;
+  const shelf = () => JSON.parse(localStorage.getItem('opencharts.shelf') || '[]');
+  const chip = document.querySelector('#chart-id');
+  const saved = () => new URL(location.href).searchParams.get('saved');
+  localStorage.removeItem('opencharts.shelf');
+  app.load('bar-vertical');
+  await sleep(200);
+  const out = {
+    openId: app.chartId,
+    chipText: chip.querySelector('.chart-id-value').textContent,
+    chipState: chip.dataset.state,
+    afterOpen: shelf().length,
+  };
+
+  // Walking the rail writes nothing.
+  document.querySelector('#btn-next').click();
+  await sleep(150);
+  out.nextId = app.chartId;
+  document.querySelector('#btn-prev').click();
+  await sleep(150);
+  out.afterWalk = shelf().length;
+
+  // The first edit keeps a draft under the id the chip already showed.
+  const id = app.chartId;
+  app.spec.labels[0] = 'Draft one';
+  app._onEdit();
+  out.beforeDebounce = shelf().length;
+  await sleep(900);
+  let rows = shelf();
+  out.firstEdit = { n: rows.length, id: rows[0] && rows[0].id, draft: rows[0] && rows[0].draft, label: rows[0] && rows[0].spec.labels[0] };
+  out.urlNames = saved() === id;
+  out.chipDraft = chip.dataset.state === 'draft' && /draft/.test(chip.textContent);
+  out.saveNotLit = !document.querySelector('#btn-save').classList.contains('is-saved');
+
+  // Later edits keep the same entry; an undo is kept too.
+  app.spec.labels[0] = 'Draft two';
+  app._onEdit();
+  await sleep(900);
+  rows = shelf();
+  out.secondEdit = { n: rows.length, id: rows[0].id, label: rows[0].spec.labels[0] };
+  app.undo();
+  await sleep(900);
+  out.afterUndo = shelf()[0].spec.labels[0];
+
+  // A name given in My charts since the first write is the reader's.
+  const m = await import('/js/studio/shelf.js');
+  m.renameSaved(id, 'Named by hand');
+  app.spec.labels[1] = 'Again';
+  app._onEdit();
+  await sleep(900);
+  out.renameKept = shelf()[0].name;
+
+  // Save turns the draft into a saved chart, still one entry.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(300);
+  rows = shelf();
+  out.saved = { n: rows.length, id: rows[0].id, draft: rows[0].draft, state: chip.dataset.state, lit: document.querySelector('#btn-save').classList.contains('is-saved') };
+
+  // An edit still inside its debounce is kept when the chart changes.
+  app.spec.labels[2] = 'Flushed';
+  app._onEdit();
+  app.load('pie');
+  out.flushed = shelf().find((r) => r.id === id).spec.labels[2];
+  out.pieNew = app.chartId !== id && app.savedId === null && chip.dataset.state === 'new';
+
+  // The chip copies the id.
+  let copied = null;
+  navigator.clipboard.writeText = async (t) => { copied = t; };
+  chip.click();
+  await sleep(100);
+  out.copied = copied === app.chartId;
+
+  // Over the cap, a draft goes before any chart saved by hand — even a newer draft.
+  m.clearShelf();
+  for (let i = 0; i < 39; i++) m.saveChart({ chart: 'pie', spec: { i }, name: `s${i}` });
+  const draft = m.saveChart({ chart: 'pie', spec: { d: 1 }, name: 'the draft', draft: true }).entry.id;
+  m.saveChart({ chart: 'pie', spec: { n: 1 }, name: 'one more' });
+  const left = m.listSaved();
+  out.cap = { n: left.length, draftGone: !left.some((r) => r.id === draft), oldestKept: left.some((r) => r.name === 's0') };
+  m.clearShelf();
+  return { ...out, id };
+});
+check(ids.openId && ids.openId === ids.chipText && ids.chipState === 'new' && ids.afterOpen === 0,
+  'an opened chart has an ID at once, on the chip, and nothing is written', JSON.stringify(ids));
+check(ids.nextId !== ids.openId && ids.afterWalk === 0, 'walking the rail gives each chart its own ID and keeps none of them');
+check(ids.beforeDebounce === 0 && ids.firstEdit.n === 1 && ids.firstEdit.id === ids.id && ids.firstEdit.draft === true && ids.firstEdit.label === 'Draft one',
+  'the first edit keeps a draft under that ID, once the edits pause', JSON.stringify(ids.firstEdit));
+check(ids.urlNames && ids.chipDraft && ids.saveNotLit, 'the address names the draft and the chip says draft, while Save is still unlit');
+check(ids.secondEdit.n === 1 && ids.secondEdit.id === ids.id && ids.secondEdit.label === 'Draft two' && ids.afterUndo === 'Draft one',
+  'later edits and an undo update the same entry', JSON.stringify(ids.secondEdit));
+check(ids.renameKept === 'Named by hand', 'a draft renamed in My charts keeps its name through later edits', ids.renameKept);
+check(ids.saved.n === 1 && ids.saved.id === ids.id && ids.saved.draft === false && ids.saved.state === 'saved' && ids.saved.lit,
+  'Save makes the draft a saved chart under the same ID', JSON.stringify(ids.saved));
+check(ids.flushed === 'Flushed' && ids.pieNew, 'an edit still waiting is kept when another chart opens, and that one starts new');
+check(ids.copied, 'the chip copies the ID');
+check(ids.cap.n === 40 && ids.cap.draftGone && ids.cap.oldestKept,
+  'a full shelf drops a draft before any chart saved by hand', JSON.stringify(ids.cap));
+
+// A draft reopens as a draft, and an embedded studio keeps nothing.
+await page.goto(`${base}/studio.html?chart=bar-vertical`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(800);
+const draftId = await page.evaluate(async () => {
+  const app = window.openCharts;
+  app.spec.labels[0] = 'Reopen me';
+  app._onEdit();
+  await new Promise((r) => setTimeout(r, 900));
+  return app.chartId;
+});
+await page.goto(`${base}/studio.html?saved=${draftId}`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(800);
+const reDraft = await page.evaluate(() => ({
+  label: window.openCharts.spec.labels[0],
+  id: window.openCharts.chartId,
+  state: document.querySelector('#chart-id').dataset.state,
+}));
+check(reDraft.label === 'Reopen me' && reDraft.id === draftId && reDraft.state === 'draft',
+  'a draft reopens from its address as a draft, under the same ID', JSON.stringify(reDraft));
+await page.goto(`${base}/studio.html?chart=pie&embed=1`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(800);
+const embedKept = await page.evaluate(async () => {
+  localStorage.removeItem('opencharts.shelf');
+  const app = window.openCharts;
+  app.spec.labels[0] = 'Embedded edit';
+  app._onEdit();
+  await new Promise((r) => setTimeout(r, 900));
+  return { n: JSON.parse(localStorage.getItem('opencharts.shelf') || '[]').length, chip: getComputedStyle(document.querySelector('#chart-id')).display };
+});
+check(embedKept.n === 0 && embedKept.chip === 'none', 'an embedded chart keeps nothing on the reader\'s shelf and shows no ID', JSON.stringify(embedKept));
+console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft from the first edit, saved by hand`);
+
 /* Suite — colour by value.
  *
  * "Bars above target green, below red"; "shade by size". A rule is built in

@@ -771,10 +771,11 @@ img, canvas, svg { max-width: 100%; display: block; }
   border: 0; border-bottom: 1px dashed var(--accent-line); background: transparent;
   outline: none; padding: 0; width: 100%;
 }
-.shelf-kind {
+.shelf-kind, .shelf-id {
   font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.shelf-draft { color: var(--accent); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 9.5px; }
 .shelf-actions { position: absolute; right: .45rem; bottom: .55rem; display: flex; gap: .1rem; }
 .shelf-rename, .shelf-remove {
   background: none; border: 0; color: var(--ink-faint); cursor: pointer;
@@ -1373,6 +1374,26 @@ input[type="range"]::-moz-range-thumb {
   background: var(--surface-2);
 }
 .stage-title { font-size: 12.5px; font-weight: 600; }
+/* The open chart's ID: what to call it when asking for it to be changed. Mono
+   because a machine wrote it, quiet because it is a reference and not an
+   action — until it is pointed at, when it says it can be copied. */
+.chart-id {
+  display: inline-flex; align-items: baseline; gap: .35rem;
+  padding: .18rem .5rem;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .02em;
+  color: var(--ink-faint);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  cursor: copy;
+  max-width: 100%;
+}
+.chart-id:hover, .chart-id:focus-visible { color: var(--ink); border-color: var(--accent-line); }
+.chart-id-label { font-weight: 600; letter-spacing: .1em; }
+.chart-id-value { font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.chart-id-state:empty { display: none; }
+.chart-id-state { color: var(--accent); }
+[data-embed] .chart-id { display: none; }
 .stage-actions { margin-left: auto; display: flex; gap: .4rem; flex-wrap: wrap; }
 .stage-body { padding: 1.2rem; min-height: 300px; }
 .chart-host { width: 100%; position: relative; }

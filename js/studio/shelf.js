@@ -27,6 +27,14 @@
  *   caller that wants to refuse an import naming a chart that does not exist
  *   passes `isChart`. That keeps the module usable from the gallery, the
  *   studio and the suite without dragging 115 definitions along.
+ *
+ * **A draft is a chart nobody has named yet.** The studio gives every chart it
+ * opens an id at once and keeps it here from the first edit, so "update chart
+ * X" always has something to point at — and the work survives a closed tab
+ * without anyone remembering Ctrl+S. Opening a chart writes nothing: walking
+ * the rail through 115 charts must not fill the shelf with examples. Drafts go
+ * first when the shelf is full, because a chart somebody saved by hand is a
+ * decision and a draft is only a convenience.
  */
 
 export const SHELF_KEY = 'opencharts.shelf';
@@ -41,6 +49,20 @@ const now = () => Date.now();
 let minted = 0;
 const newId = () => `${now().toString(36)}-${(++minted).toString(36)}`;
 
+/** An id for a chart that is open but not on the shelf yet. */
+export const newChartId = newId;
+
+/**
+ * Who goes first when there is no room: the oldest draft, and only when there
+ * is no draft the oldest of the rest. Strictly older wins, so of two saved in
+ * the same millisecond the earlier row goes — `<=` evicted the one just saved.
+ */
+function evictable(rows) {
+  const drafts = rows.filter((r) => r.draft);
+  const pool = drafts.length ? drafts : rows;
+  return pool.reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
+}
+
 /** One entry, or null when the row is not one. */
 function sane(row) {
   if (!row || typeof row !== 'object') return null;
@@ -52,6 +74,8 @@ function sane(row) {
     chart: row.chart,
     spec: row.spec,
     thumb: typeof row.thumb === 'string' && /^data:image\//.test(row.thumb) ? row.thumb : null,
+    // Rows from before drafts existed were all saved by hand.
+    draft: row.draft === true,
     savedAt: Number.isFinite(row.savedAt) ? row.savedAt : now(),
     updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : (Number.isFinite(row.savedAt) ? row.savedAt : now()),
   };
@@ -87,10 +111,8 @@ function writeAll(list) {
         continue;
       }
       if (rows.length <= 1) return { ok: false, evicted, rows, error: err };
-      // Oldest by last update: the chart least recently touched. Strictly
-      // older wins, so of two saved in the same millisecond the earlier row
-      // goes — `<=` here evicted the one just saved.
-      const oldest = rows.reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
+      // The least recently touched draft, then the least recently touched chart.
+      const oldest = evictable(rows);
       rows = rows.filter((r) => r !== oldest);
       evicted++;
     }
@@ -110,7 +132,10 @@ export function getSaved(id) {
 /**
  * Save a chart, or update the one it was opened from.
  *
- * @param {{ id?: string, name?: string, chart: string, spec: object, thumb?: string|null }} entry
+ * `draft` left out keeps what the entry already was, and a new entry is a
+ * chart saved by hand unless it says otherwise.
+ *
+ * @param {{ id?: string, name?: string, chart: string, spec: object, thumb?: string|null, draft?: boolean }} entry
  * @returns {{ ok: boolean, entry?: object, evicted: number, message: string }}
  */
 export function saveChart(entry) {
@@ -123,17 +148,18 @@ export function saveChart(entry) {
     chart: entry.chart,
     spec: entry.spec,
     thumb: entry.thumb === undefined ? (existing ? existing.thumb : null) : entry.thumb,
+    draft: entry.draft === undefined ? !!(existing && existing.draft) : entry.draft,
     savedAt: existing ? existing.savedAt : t,
     updatedAt: t,
   });
   if (!row) return { ok: false, evicted: 0, message: 'Nothing to save.' };
 
   let next = existing ? list.map((r) => (r.id === row.id ? row : r)) : [...list, row];
-  // Over the cap, the least recently touched go — never the one just saved.
+  // Over the cap, drafts go before saved charts, the least recently touched
+  // first — and never the one just saved.
   let evicted = 0;
   while (next.length > SHELF_LIMIT) {
-    const oldest = next.filter((r) => r.id !== row.id)
-      .reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
+    const oldest = evictable(next.filter((r) => r.id !== row.id));
     next = next.filter((r) => r !== oldest);
     evicted++;
   }
@@ -144,7 +170,9 @@ export function saveChart(entry) {
     ok: true,
     entry: row,
     evicted: total,
-    message: existing ? 'Saved' : 'Saved to My charts' + (total ? ` — the ${total === 1 ? 'oldest chart was' : `${total} oldest were`} dropped to make room` : ''),
+    // A draft saved by hand is arriving in My charts for the first time as far
+    // as the reader is concerned, so it is told so rather than "Saved".
+    message: existing && !existing.draft && !row.draft ? 'Saved' : 'Saved to My charts' + (total ? ` — the ${total === 1 ? 'oldest chart was' : `${total} oldest were`} dropped to make room` : ''),
   };
 }
 

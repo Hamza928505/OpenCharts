@@ -25,7 +25,7 @@ import { mountControlsResize } from './resize.js';
 import { tableMarkup } from './a11y.js';
 import { attachAnnotationDrags } from './annotate.js';
 import { captionHead, captionFoot, captionLines } from './caption.js';
-import { saveChart, getSaved, thumbnailOf } from './shelf.js';
+import { saveChart, getSaved, thumbnailOf, newChartId } from './shelf.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -51,6 +51,14 @@ const HISTORY_LIMIT = 60;
  * pixel at a time is not what anybody means by undo.
  */
 const COALESCE_MS = 400;
+
+/**
+ * How long after the last edit a draft is written to the shelf.
+ *
+ * A slider drag is an edit per pixel; writing the whole spec to storage on
+ * every one of them would be the most expensive thing the studio does.
+ */
+const AUTOSAVE_MS = 600;
 
 /** CSS.escape is not in every browser this may be opened in. */
 const cssEscape = (value) => {
@@ -350,6 +358,9 @@ export class StudioApp {
     $('#btn-print')?.addEventListener('click', () => this._print());
     $('#btn-share')?.addEventListener('click', () => this._share());
     $('#btn-save')?.addEventListener('click', () => this._save());
+    $('#chart-id')?.addEventListener('click', () => this._copyChartId());
+    // A draft still waiting on its debounce must not be lost with the tab.
+    window.addEventListener('pagehide', () => this._flushDraft());
     $('#btn-embed')?.addEventListener('click', () => this._embed());
     $('#btn-prompt')?.addEventListener('click', () => this._copyPrompt());
 
@@ -413,12 +424,18 @@ export class StudioApp {
     const def = getChart(id);
     if (!def) return;
 
+    // The chart being left may have an edit still waiting to be kept.
+    this._flushDraft();
     destroyInstance(this.inst);
     this.inst = null;
     this.def = def;
     // Which shelf entry Save updates. Opening any other chart is a new thing,
-    // not an edit of the saved one, so it starts unsaved.
+    // not an edit of the saved one, so it starts unsaved — but it has an id
+    // from the moment it opens, so it can be named before anything is written.
     this.savedId = savedId;
+    this.chartId = savedId || newChartId();
+    const entry = savedId ? getSaved(savedId) : null;
+    this.isDraft = !!(entry && entry.draft);
     this._paintSaveState();
     // A shared link carries a whole spec. Merge it over the defaults rather
     // than replacing them, so a link made before a chart gained a new option
@@ -554,6 +571,7 @@ export class StudioApp {
     this.lastCommitted = now;
     this.lastCommitAt = at;
     this._paintHistory();
+    this._autosave();
   }
 
   undo() {
@@ -583,6 +601,8 @@ export class StudioApp {
     // new step, never a fold into the one that was just undone.
     this.lastCommitAt = 0;
     this._paintHistory();
+    // What an undo puts back is the chart now, so it is what the shelf keeps.
+    this._autosave();
   }
 
   _paintHistory() {
@@ -669,35 +689,120 @@ export class StudioApp {
    */
   _save() {
     if (!this.def) return;
-    const caption = this.spec && this.spec.caption;
-    const name = (caption && caption.title) || this.def.title;
+    // This write carries the latest spec, so a draft still waiting has nothing left to add.
+    clearTimeout(this._draftTimer);
+    this._draftTimer = null;
     const canvas = this.host.querySelector('canvas');
     const res = saveChart({
-      id: this.savedId,
-      name,
+      id: this.chartId,
+      name: this._chartName(),
       chart: this.def.id,
       spec: this.spec,
       thumb: thumbnailOf(canvas),
+      draft: false,
     });
     if (!res.ok) { toast(res.message, 'bad'); return; }
-    this.savedId = res.entry.id;
-    this._paintSaveState();
-    // The address now names the saved chart, so a reload or a bookmark
-    // reopens what was kept rather than the example.
-    const url = new URL(location.href);
-    url.searchParams.set('saved', this.savedId);
-    history.replaceState({ id: this.def.id }, '', url.toString());
+    this._kept(res.entry);
     toast(res.message, 'ok', res.evicted ? 4200 : undefined);
   }
 
-  /** The Save button says whether this chart is already on the shelf. */
+  /** The name a chart is kept under: its caption's title, or the chart's own. */
+  _chartName() {
+    const caption = this.spec && this.spec.caption;
+    return (caption && caption.title) || this.def.title;
+  }
+
+  /**
+   * Keep the chart as a draft shortly after it was edited.
+   *
+   * Nothing is written on open, only on a change, so walking the rail leaves
+   * the shelf as it was. Embedded, the studio is somebody else's page showing
+   * a chart, and the reader's shelf is not its business.
+   */
+  _autosave() {
+    if (!this.def || document.documentElement.hasAttribute('data-embed')) return;
+    clearTimeout(this._draftTimer);
+    this._draftTimer = setTimeout(() => this._writeDraft(), AUTOSAVE_MS);
+  }
+
+  /** Write a pending draft now: before the chart changes, or the tab goes. */
+  _flushDraft() {
+    if (!this._draftTimer) return;
+    this._writeDraft();
+  }
+
+  _writeDraft() {
+    clearTimeout(this._draftTimer);
+    this._draftTimer = null;
+    if (!this.def || !this.chartId) return;
+    const first = !this.savedId;
+    const res = saveChart({
+      id: this.chartId,
+      // Only the first write names it: a name given in My charts since is the reader's.
+      name: first ? this._chartName() : undefined,
+      chart: this.def.id,
+      spec: this.spec,
+      draft: first ? true : undefined,
+    });
+    // A refused write is said once per chart; an edit a second later is not news.
+    if (!res.ok) {
+      if (!this._draftRefused) toast(`${res.message} Your edits are on screen but not kept.`, 'bad', 4200);
+      this._draftRefused = true;
+      return;
+    }
+    this._draftRefused = false;
+    this._kept(res.entry);
+  }
+
+  /** The chart is on the shelf as `entry`: say so, and let the address name it. */
+  _kept(entry) {
+    const first = !this.savedId;
+    this.savedId = entry.id;
+    this.isDraft = entry.draft;
+    this._paintSaveState();
+    // The address now names the kept chart, so a reload or a bookmark reopens
+    // it rather than the example.
+    if (first || new URL(location.href).searchParams.get('saved') !== entry.id) {
+      const url = new URL(location.href);
+      url.searchParams.set('saved', entry.id);
+      history.replaceState({ id: this.def.id }, '', url.toString());
+    }
+  }
+
+  async _copyChartId() {
+    try {
+      await navigator.clipboard.writeText(this.chartId);
+      toast(`Chart ID ${this.chartId} copied`, 'ok');
+    } catch {
+      toast('Could not copy the ID', 'bad');
+    }
+  }
+
+  /**
+   * The Save button says whether this chart is saved, and the ID chip says
+   * what it is called and whether it is still only a draft.
+   */
   _paintSaveState() {
+    const saved = !!this.savedId && !this.isDraft;
     const b = $('#btn-save');
-    if (!b) return;
-    b.classList.toggle('is-saved', !!this.savedId);
-    b.title = this.savedId
-      ? 'Update this chart in My charts (Ctrl+S)'
-      : 'Keep this chart in My charts on this browser (Ctrl+S)';
+    if (b) {
+      b.classList.toggle('is-saved', saved);
+      b.title = saved
+        ? 'Update this chart in My charts (Ctrl+S)'
+        : 'Keep this chart in My charts on this browser (Ctrl+S)';
+    }
+    const chip = $('#chart-id');
+    if (chip && this.chartId) {
+      const state = saved ? 'saved' : this.savedId ? 'draft' : 'new';
+      chip.querySelector('.chart-id-value').textContent = this.chartId;
+      chip.querySelector('.chart-id-state').textContent = state === 'draft' ? 'draft' : '';
+      chip.dataset.state = state;
+      chip.title = saved
+        ? 'This chart\'s ID. It is saved in My charts. Click to copy.'
+        : this.savedId
+          ? 'This chart\'s ID. Your edits are kept as a draft in My charts. Click to copy.'
+          : 'This chart\'s ID. It is kept as a draft from your first edit. Click to copy.';
+    }
   }
 
   /** Copy a link that reproduces exactly what is on screen. */

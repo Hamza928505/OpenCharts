@@ -151,7 +151,7 @@ export class StudioHome {
     $('#workspace-saved-count').textContent = String(saved.length);
     $('#workspace-export').disabled = saved.length === 0;
     if (!saved.length) {
-      host.append(element('p', 'workspace-empty', 'No charts saved yet. Open a chart and press Save to keep it here.'));
+      host.append(element('p', 'workspace-empty', 'No charts kept yet. Edit a chart and it is kept here as a draft; press Save to keep it for good.'));
       return;
     }
     for (const entry of saved) {
@@ -159,7 +159,12 @@ export class StudioHome {
       const row = element('article', 'workspace-saved-item');
       const link = element('a', 'workspace-saved-link');
       link.href = `studio.html?chart=${encodeURIComponent(entry.chart)}&saved=${encodeURIComponent(entry.id)}`;
-      link.append(element('strong', null, entry.name || chart.title), element('span', null, `${chart.title} · ${whenSaved(entry.updatedAt)}`));
+      link.append(
+        element('strong', null, entry.name || chart.title),
+        element('span', null, `${chart.title} · ${whenSaved(entry.updatedAt)}`),
+        // What to call it when asking for it to be changed.
+        element('span', 'workspace-saved-id', `${entry.draft ? 'Draft · ' : ''}ID ${entry.id}`),
+      );
       const actions = element('div', 'workspace-saved-actions');
       const rename = element('button', 'btn btn-sm', 'Rename');
       rename.type = 'button';
