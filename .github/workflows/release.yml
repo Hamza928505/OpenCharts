@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # Pinned for the reason given in test.yml: Playwright 1.55 cannot install
+    # Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write   # creating a Release writes to the repository

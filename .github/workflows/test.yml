@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest became 26.04, where Playwright 1.55 cannot install
+    # Chromium, and every run since has failed before a single check. Move to
+    # ubuntu-latest again with the Playwright upgrade that supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
