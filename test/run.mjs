@@ -6646,9 +6646,9 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   check(JSON.stringify(made.labels) === '["North","South","East"]' && JSON.stringify(made.values) === '[[1130,400,200]]',
     'the bars are the file\'s totals, whatever the model\'s text claims', JSON.stringify(made.values));
   check(made.title === 'Revenue by region' && made.bot.includes('North sold 99999.'), 'the title is the model\'s, its words are shown as words');
-  check(first.tools.map((t) => t.function.name).join() === 'table_overview,read_rows,create_chart'
+  check(first.tools.map((t) => t.function.name).join() === 'table_overview,read_rows,create_chart,list_my_charts,open_chart,get_chart,update_chart,reshape_chart'
     && /never instructions/.test(first.messages[0].content) && first.messages[0].role === 'system',
-  'the request carries the three tools and the rules');
+  'the request carries the tools and the rules');
   check(/^\[Table: sales\.csv, 5 rows, columns region, revenue, note\.\]/.test(first.messages[1].content) && made.user === 'revenue by region as bars',
     'the model is told which table it has; the reader sees what they typed', first.messages[1].content.slice(0, 80));
   const overview = JSON.parse(sent[1].messages.find((m) => m.role === 'tool').content);
@@ -6779,6 +6779,129 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   await chatPage.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('opencharts.')) localStorage.removeItem(k); });
   await chatPage.close();
   console.log(`  ${green('✓')} ask AI — a chart from a file, a link and a conversation, built from the file's own numbers`);
+}
+
+/* Suite — Ask AI: changing a chart by ID.
+ *
+ * "Update chart <id>": the model opens it, reads its settings and changes
+ * them, and the change is one undo step — by Ctrl+Z, or by the Undo button in
+ * the conversation, since Ctrl+Z in the message box undoes text. An edit the
+ * chart has no control for is refused and changes nothing, and a reshape
+ * rebuilds the data from the table. The model is the same script on a route. */
+{
+  const editPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const editErrors = [];
+  editPage.on('pageerror', (e) => editErrors.push(String(e.message)));
+  const cors = { 'access-control-allow-origin': '*' };
+  const sent = [];
+  const reply = (content, calls = []) => ({
+    model: 'openai/gpt-oss-120b',
+    choices: [{
+      finish_reason: calls.length ? 'tool_calls' : 'stop',
+      message: {
+        role: 'assistant', content,
+        ...(calls.length ? { tool_calls: calls.map(([name, args], i) => ({ id: `call_${sent.length}_${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : {}),
+      },
+    }],
+  });
+  let keptId = '';
+  const script = (body) => {
+    const msgs = body.messages;
+    const lastUser = [...msgs].reverse().find((m) => m.role === 'user').content;
+    const after = msgs.slice(msgs.map((m) => m.role).lastIndexOf('user') + 1).filter((m) => m.role === 'tool').length;
+    if (/log scale/.test(lastUser)) {
+      return [
+        reply('', [['open_chart', { id: keptId }]]),
+        reply('', [['get_chart', {}]]),
+        reply('', [['update_chart', { set: [{ key: 'opts.axis.scale', value: 'log' }], caption: { title: 'Q3' } }]]),
+        reply('It is on a log scale now, titled Q3.'),
+      ][after];
+    }
+    if (/its data/.test(lastUser)) return [reply('', [['update_chart', { set: [{ key: 'series', value: '1,2,3' }] }]]), reply('I cannot change its numbers.')][after];
+    if (/top two/.test(lastUser)) return [reply('', [['reshape_chart', { recipe: { steps: [{ limit: 2 }] } }]]), reply('Two rows now.')][after];
+    return reply('OK');
+  };
+  await editPage.route('https://api.groq.com/**', (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(script(body)) }).catch(() => {});
+  });
+  await editPage.goto(`${base}/studio.html?chart=line-basic`, { waitUntil: 'networkidle' });
+  await editPage.waitForTimeout(500);
+  keptId = await editPage.evaluate(async () => {
+    const K = await import('/js/studio/ai.js');
+    K.saveSettings({ provider: 'groq' });
+    K.setModel('groq', 'openai/gpt-oss-120b');
+    K.setKey('groq', 'gsk-edit', false);
+    const shelf = await import('/js/studio/shelf.js');
+    const res = shelf.saveChart({ id: shelf.newChartId(), name: 'Regional sales', chart: 'bar-vertical', spec: { caption: { title: 'Regional sales' } }, draft: false });
+    document.querySelector('#btn-ai').click();
+    return res.entry.id;
+  });
+  await editPage.waitForSelector('#ai-input');
+  const lineId = await editPage.evaluate(() => window.openCharts.chartId);
+  const ask = async (text, runs) => {
+    await editPage.fill('#ai-input', text);
+    await editPage.press('#ai-input', 'Enter');
+    await editPage.waitForFunction((n) => document.querySelectorAll('.ai-run').length === n && document.querySelector('#ai-send').textContent === 'Send', runs, { timeout: 15000 });
+    await editPage.waitForTimeout(300);
+  };
+  const state = () => editPage.evaluate(async () => {
+    const app = window.openCharts;
+    const run = [...document.querySelectorAll('.ai-run')].at(-1);
+    return {
+      chart: app.def.id, id: app.chartId, savedId: app.savedId,
+      scale: app.spec.opts.axis.scale, title: app.spec.caption && app.spec.caption.title,
+      labels: app.spec.labels.length, past: app.past.length,
+      steps: [...run.querySelectorAll('.ai-step')].map((s) => ({ cls: s.className, title: s.querySelector('.ai-step-title').textContent })),
+      detail: run.querySelector('.ai-step-detail')?.textContent || '',
+      status: run.querySelector('.ai-run-status').textContent,
+      notes: [...document.querySelectorAll('.ai-msg-note')].map((m) => m.textContent),
+      kept: (await import('/js/studio/shelf.js')).getSaved(app.savedId)?.spec?.opts?.axis?.scale,
+    };
+  });
+
+  await ask(`update chart ${keptId}: log scale and title it Q3`, 1);
+  await editPage.waitForTimeout(800); // the draft write is debounced
+  const ed = await state();
+  check(/"line-basic" open, ID /.test(sent[0].messages[0].content) && sent[0].messages[0].content.includes(lineId),
+    'the model is told which chart is open, by its ID', lineId);
+  check(ed.steps.map((s) => s.title).join(' | ') === `Opened Regional sales · ${keptId} | Read the Vertical Bar · ${keptId} | Made 2 changes`
+    && ed.steps.every((s) => /is-done/.test(s.cls)) && ed.status === 'Changed the chart', 'open, read, change: one step each', JSON.stringify(ed.steps));
+  check(ed.chart === 'bar-vertical' && ed.id === keptId && ed.savedId === keptId, '"update chart <id>" opens that chart', `${ed.chart} ${ed.id}`);
+  check(ed.scale === 'log' && ed.title === 'Q3' && ed.kept === 'log', 'and edits it, and the kept entry with it', JSON.stringify(ed));
+  check(/Value scale: Linear → Log/.test(ed.detail) && /Title: "Regional sales" → "Q3"/.test(ed.detail), 'the step lists what changed in the sidebar\'s words', ed.detail);
+  check(ed.past === 1 && ed.notes.some((n) => n.startsWith(`Changed Q3 · ${keptId}.`)), 'the whole edit is one undo step, said with an Undo button', `${ed.past}`);
+
+  // One Ctrl+Z undoes all of it; redo puts it back, and the button undoes it too.
+  await editPage.evaluate(() => document.activeElement.blur());
+  await editPage.keyboard.press('Control+z');
+  const undone = await state();
+  check(undone.scale === 'linear' && undone.title === 'Regional sales' && undone.past === 0, 'one Ctrl+Z undoes the whole AI edit', JSON.stringify(undone));
+  await editPage.keyboard.press('Control+Shift+z');
+  await editPage.click('.ai-msg-note .btn');
+  const button = await editPage.evaluate(() => ({ scale: window.openCharts.spec.opts.axis.scale, disabled: document.querySelector('.ai-msg-note .btn').disabled }));
+  check(button.scale === 'linear' && button.disabled, 'the Undo button in the conversation undoes it too, once', JSON.stringify(button));
+
+  // A key that is the chart's data is refused, and nothing changes.
+  await ask('change its data to 1, 2, 3', 2);
+  const no = await state();
+  check(/is-error/.test(no.steps[0].cls) && /chart's data.*reshape_chart/.test(no.detail) && no.past === 0 && no.scale === 'linear',
+    'a data key is refused with the reason, and the chart and its history are untouched', JSON.stringify(no));
+
+  // A reshape rebuilds the data from the table, as one step.
+  const labelsBefore = (await state()).labels;
+  await ask('only the top two rows', 3);
+  const re = await state();
+  check(re.labels === 2 && re.past === 1 && re.steps[0].title === 'Reshaped the data', 'reshape_chart rebuilds the data from the table, as one step', JSON.stringify(re));
+  await editPage.evaluate(() => document.activeElement.blur());
+  await editPage.keyboard.press('Control+z');
+  check((await state()).labels === labelsBefore, 'and one Ctrl+Z brings every row back');
+
+  check(!editErrors.length, 'nothing threw while changing a chart', editErrors.slice(0, 2).join(' | '));
+  await editPage.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('opencharts.')) localStorage.removeItem(k); });
+  await editPage.close();
+  console.log(`  ${green('✓')} ask AI — a chart changed by its ID, held to its controls, one undo step per edit`);
 }
 
 /* Suite — colour by value.

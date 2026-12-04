@@ -18,7 +18,7 @@ function sendsText(p) {
     return 'Everything stays on this computer: the browser talks to Ollama at localhost, and nothing is sent to any other server.';
   }
   const where = p.id === 'custom' ? 'the address you enter, with the key you type for it' : `${p.sendsTo}, with your key`;
-  return `Ask AI sends your messages, a short profile of your table (its columns and what they hold), up to 40 of its rows, and more only when the model asks, straight from this browser to ${where}. There is no OpenCharts server in between. Test sends a single word.`
+  return `Ask AI sends your messages, a short profile of your table (its columns and what they hold), up to 40 of its rows, more only when the model asks, and, when you ask it to change a chart, the names and IDs of your saved charts and that chart's settings, straight from this browser to ${where}. There is no OpenCharts server in between. Test sends a single word.`
     + (p.terms ? ` ${p.terms}` : '');
 }
 

@@ -1,15 +1,23 @@
 /**
  * ai-tools.js — what the model in Ask AI can do, and nothing it can't.
  *
- * Three tools: look at the table, read more of its rows, and make a chart.
+ * Making a chart: look at the table, read more of its rows, make a chart.
+ * Changing one: list the kept charts, open one by ID, read its settings,
+ * change them, or rebuild its data with a new recipe.
+ *
  * The rule the old AI work kept is kept here: **numbers never come from the
  * model.** It names a chart and a recipe of column names; the chart is built
  * from the reader's whole table by the code the Shape tab and the skill run
  * (`recipe.js`, `applyData`), so every value on it is one somebody can trace.
+ * An edit is held to the chart's own controls: a key the chart has no control
+ * for, a value outside its options or range, or a data key is refused, and a
+ * refused edit changes nothing.
  *
  * Pure on purpose. Nothing here touches the page, the shelf or the network,
- * so `test/ai-tools.mjs` runs all of it under Node. The panel saves and opens
- * what `create_chart` makes through `ctx.keep`.
+ * so `test/ai-tools.mjs` runs all of it under Node. The panel does the rest
+ * through `ctx`: `keep` saves what `create_chart` made, `chart` is the open
+ * chart, `charts` the shelf, `open` opens one, and `apply` puts an edit on
+ * screen as one undo step.
  *
  * Inputs are checked against their schema here, not trusted: a free model
  * sends whatever it sends, and a tolerant parser can hand over half an input.
@@ -23,8 +31,10 @@ import { getChart, newSpec } from './registry.js';
 import { checkRecipe, applyRecipe, colIndex, RecipeError } from './recipe.js';
 import { facetByColumn } from './facet.js';
 import { fitToData } from './fit.js';
-import { tidyCaption } from './caption.js';
+import { tidyCaption, CAPTION_FIELDS } from './caption.js';
 import { OPS, TESTS, AGGREGATES } from './transform.js';
+import { paletteOf } from './cvd.js';
+import { getPath, setPath } from './fit.js';
 
 /** How much of the table the model sees without asking, and per request. */
 export const SAMPLE_ROWS = 40;
@@ -66,6 +76,33 @@ const STEP_SCHEMA = {
   },
 };
 
+/** How to get from the table to what a chart reads: create_chart's and reshape_chart's. */
+const RECIPE_SCHEMA = {
+  type: 'object',
+  description: 'How to turn the table into what the chart reads. Leave out to use the table as it is.',
+  properties: {
+    columns: { type: 'array', items: { type: 'string' }, description: 'The columns to keep, in order, after the steps.' },
+    steps: { type: 'array', items: STEP_SCHEMA, description: 'Run in order; each names columns as they stand when it runs.' },
+    roles: {
+      type: 'object',
+      description: 'For a distribution chart: which column names the groups and which holds the values.',
+      properties: { group: { type: 'string' }, value: { type: 'string' } },
+      required: ['group', 'value'],
+    },
+    facet: str('Split into one small panel per value of this column.'),
+  },
+};
+
+/** The controls update_chart may set: a chart's settings, never its data. */
+const SETTINGS = new Set(['seg', 'select', 'slider', 'toggle', 'text', 'color']);
+const MAX_TEXT = 200;
+const HEX = /^#(?:[0-9a-f]{3}){1,2}$/i;
+/** `#ABC` as `#aabbcc`: a colour input shows only the long form. */
+const hex = (v) => {
+  const s = String(v).toLowerCase();
+  return s.length === 4 ? `#${[...s.slice(1)].map((c) => c + c).join('')}` : s;
+};
+
 export const TOOLS = [
   {
     name: 'table_overview',
@@ -94,31 +131,75 @@ export const TOOLS = [
         chart: str('A chart id from table_overview\'s readable list, such as "bar-vertical".'),
         title: str('The chart\'s title: what it shows, in the reader\'s words.'),
         subtitle: str('Optional: the unit, or how to read it.'),
-        recipe: {
-          type: 'object',
-          description: 'How to turn the table into what the chart reads. Leave out to use the table as it is.',
-          properties: {
-            columns: { type: 'array', items: { type: 'string' }, description: 'The columns to keep, in order, after the steps.' },
-            steps: { type: 'array', items: STEP_SCHEMA, description: 'Run in order; each names columns as they stand when it runs.' },
-            roles: {
-              type: 'object',
-              description: 'For a distribution chart: which column names the groups and which holds the values.',
-              properties: { group: { type: 'string' }, value: { type: 'string' } },
-              required: ['group', 'value'],
-            },
-            facet: str('Split into one small panel per value of this column.'),
-          },
-        },
+        recipe: RECIPE_SCHEMA,
       },
       required: ['chart', 'title'],
     },
+  },
+  {
+    name: 'list_my_charts',
+    description: 'List the charts kept on this browser (My charts), newest first: ID, name, chart type, and whether it is a draft.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'open_chart',
+    description: 'Open a kept chart in the studio by its ID. get_chart, update_chart and reshape_chart work on the open chart.',
+    schema: { type: 'object', properties: { id: str('The chart\'s ID, as list_my_charts or the reader gives it.') }, required: ['id'] },
+  },
+  {
+    name: 'get_chart',
+    description: 'Describe the open chart: its ID, type and caption, the settings update_chart can change (key, value, '
+      + 'and its options or range), its colours, and the data it holds.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'update_chart',
+    description: 'Change the open chart\'s settings, caption or colours, with keys and values from get_chart. All or nothing: '
+      + 'one wrong key or value changes nothing and says why. The reader can undo it in one step.',
+    schema: {
+      type: 'object',
+      properties: {
+        set: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              key: str('A key from get_chart\'s settings.'),
+              value: str('One of its options, a number in its range, true or false, text, or a colour such as "#c0392b".'),
+            },
+            required: ['key', 'value'],
+          },
+        },
+        caption: {
+          type: 'object',
+          description: 'Fields to write; an empty string clears one.',
+          properties: Object.fromEntries(CAPTION_FIELDS.map((f) => [f.key, str(f.label)])),
+        },
+        colors: {
+          type: 'array',
+          items: {
+            type: 'object',
+            description: 'Which colour, by its name or index in get_chart\'s colours, and the new one.',
+            properties: { name: str('Its name.'), index: { type: 'integer', minimum: 0 }, color: str('Such as "#c0392b".') },
+            required: ['color'],
+          },
+        },
+      },
+    },
+  },
+  {
+    name: 'reshape_chart',
+    description: 'Rebuild the open chart\'s data from the reader\'s table with a new recipe, keeping its type, look, caption and ID: '
+      + '"top 5 only", "by month instead", "only 2024". Returns what it now holds.',
+    schema: { type: 'object', properties: { recipe: RECIPE_SCHEMA }, required: ['recipe'] },
   },
 ];
 
 /**
  * Check an input against a tool's schema: types, required keys, enums, bounds,
  * and no keys the schema does not name. Returns '' or what is wrong. A number
- * passes where a string is asked for, since a recipe reads every value as text.
+ * or true/false passes where a string is asked for: a recipe reads every value
+ * as text, and an edit's value is read by the control it sets.
  */
 export function validateInput(schema, value, at = 'input') {
   const type = schema.type;
@@ -142,7 +223,7 @@ export function validateInput(schema, value, at = 'input') {
     }
     return '';
   }
-  if (type === 'string' && !(typeof value === 'string' || Number.isFinite(value))) return `${at} should be text.`;
+  if (type === 'string' && !(typeof value === 'string' || Number.isFinite(value) || typeof value === 'boolean')) return `${at} should be text.`;
   if ((type === 'number' || type === 'integer') && !Number.isFinite(value)) return `${at} should be a number.`;
   if (type === 'integer' && !Number.isInteger(value)) return `${at} should be a whole number.`;
   if (type === 'boolean' && typeof value !== 'boolean') return `${at} should be true or false.`;
@@ -230,8 +311,11 @@ const withSplit = (read, whole, c) => ({
 /**
  * The chart a recipe makes from the table, built the way the skill builds it.
  * Throws `RecipeError` saying what was wrong, in words the model can act on.
+ *
+ * With `base`, the recipe rebuilds that spec's data instead: its look and
+ * caption stay, and only the axis bounds are refitted to the new numbers.
  */
-export function buildChart(table, { chart, title, subtitle, recipe = {} }) {
+export function buildChart(table, { chart, title, subtitle, recipe = {} }, base = null) {
   const def = getChart(chart);
   if (!def) throw new RecipeError(`There is no chart "${chart}". Use an id from table_overview's readable list.`);
   if (!def.data) throw new RecipeError(`"${chart}" takes no table. Choose a chart from table_overview's readable list.`);
@@ -252,13 +336,17 @@ export function buildChart(table, { chart, title, subtitle, recipe = {} }) {
       + `${(miss && miss.message) || 'the shape does not match'}`);
   }
   const read = entry.table || body;
-  const spec = newSpec(def);
+  const spec = base ? JSON.parse(JSON.stringify(base)) : newSpec(def);
+  // A split is part of the data a recipe decides; one the new recipe does not ask for goes.
+  if (base) delete spec.facet;
   const res = by < 0 ? applyData(def, spec, read) : facetByColumn(def, spec, withSplit(read, whole, by), 0);
   if (!res.ok) throw new RecipeError(`"${def.id}" could not read it: ${res.message}`);
   const h = typeof def.toText === 'function' ? { spec, ...parseTable(def.toText(spec), true) } : null;
-  const adjusted = h ? fitToData(def, h, read).changed : [];
-  spec.caption = { ...(spec.caption || {}), title: String(title || ''), subtitle: String(subtitle || '') };
-  tidyCaption(spec);
+  const adjusted = h ? fitToData(def, h, read, { boundsOnly: !!base }).changed : [];
+  if (!base) {
+    spec.caption = { ...(spec.caption || {}), title: String(title || ''), subtitle: String(subtitle || '') };
+    tidyCaption(spec);
+  }
   return {
     def, spec,
     steps: made.steps,
@@ -274,25 +362,172 @@ export function buildChart(table, { chart, title, subtitle, recipe = {} }) {
   };
 }
 
+/* ── changing a chart ─────────────────────────────────────────────────── */
+
+const settingsOf = (def) => (def.controls || []).filter((c) => c.key && SETTINGS.has(c.type));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+/** A value as the reader sees it in the sidebar: an option by its label. */
+const shown = (c, v) => {
+  const o = c && c.options && c.options.find((x) => x.value === v);
+  return o ? o.label : JSON.stringify(v ?? '');
+};
+
+/** The value a control will take, or a RecipeError saying what it takes. */
+function settingValue(c, value) {
+  const name = `${c.label} ("${c.key}")`;
+  if (c.type === 'seg' || c.type === 'select') {
+    const o = c.options.find((x) => x.value === value || String(x.value) === String(value));
+    if (!o) throw new RecipeError(`${name} is one of: ${c.options.map((x) => JSON.stringify(x.value)).join(', ')}.`);
+    return o.value;
+  }
+  if (c.type === 'slider') {
+    const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    if (!Number.isFinite(n) || n < c.min || n > c.max) throw new RecipeError(`${name} is a number from ${c.min} to ${c.max}.`);
+    return n;
+  }
+  if (c.type === 'toggle') {
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    throw new RecipeError(`${name} is true or false.`);
+  }
+  if (c.type === 'color') {
+    if (!HEX.test(String(value))) throw new RecipeError(`${name} is a colour such as "#c0392b".`);
+    return hex(value);
+  }
+  const text = String(value);
+  if (text.length > MAX_TEXT) throw new RecipeError(`${name} is at most ${MAX_TEXT} characters.`);
+  return text;
+}
+
+/** Why a key the chart has a control for is not one update_chart sets. */
+function notASetting(c) {
+  if (c.type === 'caption') return `"${c.key}" is the caption: write it with "caption".`;
+  if (c.type === 'colors') return `"${c.key}" holds the colours: change them with "colors".`;
+  if (['labels', 'series', 'values'].includes(c.type)) return `"${c.key}" is the chart's data, which comes from the table: use reshape_chart.`;
+  return `"${c.key}" (${c.label}) cannot be changed from here; the reader can change it in the studio.`;
+}
+
+/** The open chart, described for the model: what get_chart returns. */
+export function describeChart({ id, def, spec }) {
+  const pal = paletteOf(def, spec);
+  const held = def.data && typeof def.toText === 'function' ? parseTable(def.toText(spec), true) : null;
+  return {
+    id,
+    chart: def.id,
+    type: def.title,
+    caption: spec.caption || {},
+    settings: settingsOf(def).map((c) => ({
+      key: c.key,
+      label: c.label,
+      value: getPath(spec, c.key) ?? null,
+      ...(c.options ? { options: c.options.map((o) => o.value) } : {}),
+      ...(c.type === 'slider' ? { min: c.min, max: c.max } : {}),
+    })),
+    ...(pal ? { colors: pal.colors.map((color, index) => ({ index, ...(pal.names[index] ? { name: pal.names[index] } : {}), color })) } : {}),
+    ...(held ? { holds: { columns: held.headers, rows: held.rows.length, first: held.rows.slice(0, 3).map((r) => r.map(cell)) } } : {}),
+  };
+}
+
+/**
+ * An edit to the open chart, checked against its own controls. Returns the
+ * edited copy and what changed, in the sidebar's words; throws RecipeError
+ * at the first thing wrong, having changed nothing.
+ */
+export function editChart({ def, spec }, { set = [], caption, colors = [] }) {
+  const next = clone(spec);
+  const changes = [];
+  const settings = new Map(settingsOf(def).map((c) => [c.key, c]));
+  const controls = new Map((def.controls || []).filter((c) => c.key).map((c) => [c.key, c]));
+  for (const { key, value } of set) {
+    const c = settings.get(key);
+    if (!c) throw new RecipeError(controls.has(key) ? notASetting(controls.get(key)) : `This chart has no setting "${key}". get_chart lists them.`);
+    const v = settingValue(c, value);
+    const was = getPath(next, key);
+    if (JSON.stringify(was) === JSON.stringify(v)) continue;
+    setPath(next, key, v);
+    changes.push(`${c.label}: ${shown(c, was)} → ${shown(c, v)}`);
+  }
+  if (caption) {
+    const was = next.caption || {};
+    next.caption = { ...was, ...Object.fromEntries(Object.entries(caption).map(([k, v]) => [k, String(v)])) };
+    tidyCaption(next);
+    const now = next.caption || {};
+    for (const f of CAPTION_FIELDS) {
+      if ((was[f.key] || '') !== (now[f.key] || '')) changes.push(`${f.label}: ${JSON.stringify(was[f.key] || '')} → ${JSON.stringify(now[f.key] || '')}`);
+    }
+  }
+  if (colors.length) {
+    const pal = paletteOf(def, next);
+    if (!pal) throw new RecipeError('This chart has no colours to change.');
+    for (const { name, index, color } of colors) {
+      if (name == null && index == null) throw new RecipeError('Say which colour by its "name" or "index" from get_chart.');
+      const i = name != null ? pal.names.findIndex((n) => n.toLowerCase() === String(name).toLowerCase()) : index;
+      if (!(i >= 0 && i < pal.colors.length)) {
+        throw new RecipeError(`There is no colour ${name != null ? `named "${name}"` : `at index ${index}`}. `
+          + `The colours are: ${pal.colors.map((_, j) => pal.names[j] || j).join(', ')}.`);
+      }
+      if (!HEX.test(color)) throw new RecipeError(`"${color}" is not a colour; write one such as "#c0392b".`);
+      const was = pal.colors[i];
+      if (hex(was) === hex(color)) continue;
+      pal.set(i, hex(color));
+      changes.push(`Colour of ${pal.names[i] || `#${i + 1}`}: ${was} → ${hex(color)}`);
+    }
+  }
+  return { spec: next, changes };
+}
+
 /**
  * Run one tool call. Returns `{ content, isError }` for the model, plus the
- * chart for the panel when one was made. Never throws: a broken call is
- * something to tell the model, so it can try again.
+ * chart for the panel when one was made, and `edited` when one was changed.
+ * Never throws: a broken call is something to tell the model, so it can try again.
  *
  * @param {{name: string, input: object|null, invalid?: string}} call
- * @param {{table: object, source?: string, question?: string, keep?: (made) => ({id?: string}|null)}} ctx
+ * @param {{table?: object, source?: string, question?: string,
+ *   keep?: (made) => ({id?: string}|null),
+ *   chart?: () => ({id: string, def: object, spec: object}|null),
+ *   charts?: () => object[],
+ *   open?: (id: string) => ({ok: boolean, message?: string}),
+ *   apply?: (spec: object) => unknown}} ctx
  */
 export function runTool(call, ctx) {
   const tool = TOOLS.find((t) => t.name === call.name);
   const fail = (text) => ({ content: text, isError: true });
+  const ok = (out, extra = {}) => ({ content: JSON.stringify(out), isError: false, ...extra });
   if (!tool) return fail(`There is no tool "${call.name}". The tools are: ${TOOLS.map((t) => t.name).join(', ')}.`);
   if (call.input == null) return fail(`The input for ${call.name} was not valid JSON. Send it again as one JSON object.`);
   const why = validateInput(tool.schema, call.input);
   if (why) return fail(why);
-  if (!ctx.table) return fail('There is no table yet. Ask the reader to attach a file, paste a table or give a link to one.');
+  const tabled = ['table_overview', 'read_rows', 'create_chart', 'reshape_chart'].includes(call.name);
+  if (tabled && !ctx.table) return fail('There is no table yet. Ask the reader to attach a file, paste a table or give a link to one.');
+  const open = ctx.chart ? ctx.chart() : null;
+  if (['get_chart', 'update_chart', 'reshape_chart'].includes(call.name) && !open) return fail('No chart is open. open_chart opens one by its ID.');
   try {
-    if (call.name === 'table_overview') return { content: JSON.stringify(tableOverview(ctx)), isError: false };
-    if (call.name === 'read_rows') return { content: JSON.stringify(readRows(ctx, call.input)), isError: false };
+    if (call.name === 'table_overview') return ok(tableOverview(ctx));
+    if (call.name === 'read_rows') return ok(readRows(ctx, call.input));
+    if (call.name === 'list_my_charts') {
+      const list = (ctx.charts ? ctx.charts() : []).map((r) => ({ id: r.id, name: r.name, chart: r.chart, ...(r.draft ? { draft: true } : {}) }));
+      return ok(list.length ? { open: open && open.id, charts: list } : { charts: [], note: 'Nothing is kept on this browser yet.' });
+    }
+    if (call.name === 'open_chart') {
+      const r = ctx.open ? ctx.open(call.input.id) : { ok: false, message: 'Charts cannot be opened from here.' };
+      return r.ok ? ok(r) : fail(r.message);
+    }
+    if (call.name === 'get_chart') return ok(describeChart(open));
+    if (call.name === 'update_chart') {
+      const e = editChart(open, call.input);
+      if (!e.changes.length) return ok({ ok: true, id: open.id, changed: [], note: 'Nothing changed: the chart already has those settings.' });
+      const undo = ctx.apply ? ctx.apply(e.spec) : null;
+      return ok({ ok: true, id: open.id, changed: e.changes }, { edited: { id: open.id, changes: e.changes, undo } });
+    }
+    if (call.name === 'reshape_chart') {
+      const made = buildChart(ctx.table, { chart: open.def.id, recipe: call.input.recipe }, open.spec);
+      const undo = ctx.apply ? ctx.apply(made.spec) : null;
+      return ok({
+        ok: true, id: open.id, steps: made.steps, reads: made.reads, holds: made.holds,
+        ...(made.message ? { note: made.message } : {}),
+        ...(made.adjusted.length ? { adjusted: made.adjusted } : {}),
+      }, { edited: { id: open.id, changes: made.adjusted, undo } });
+    }
     const made = buildChart(ctx.table, call.input);
     const kept = ctx.keep ? ctx.keep(made) : null;
     return {

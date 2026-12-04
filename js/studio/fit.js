@@ -16,8 +16,8 @@
 import { newSpec } from './registry.js';
 import { toNumber } from './transform.js';
 
-const getPath = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-const setPath = (o, path, value) => {
+export const getPath = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+export const setPath = (o, path, value) => {
   const keys = path.split('.');
   const last = keys.pop();
   keys.reduce((a, k) => (a[k] ??= {}), o)[last] = value;
@@ -54,10 +54,12 @@ const bounds = (lo, hi, positional) => {
  * @param {{spec: object, headers: string[], rows: string[][]}} h the spec, and
  *   the table it holds (`parseTable(def.toText(spec), true)`)
  * @param {{headers: string[], rows: string[][]}} table the reader's table it read
+ * @param {{boundsOnly?: boolean}} [opts] only size the axis bounds: for a chart
+ *   whose wording is the reader's own by now, as when Ask AI reshapes one
  * @returns {{changed: string[], kept: string[]}} what was reset, and the
  *   example's wording left in place because whether it still fits is a judgement
  */
-export function fitToData(def, h, table) {
+export function fitToData(def, h, table, { boundsOnly = false } = {}) {
   const changed = [];
   const kept = [];
   const example = newSpec(def);
@@ -88,6 +90,7 @@ export function fitToData(def, h, table) {
     const label = String(c.label || '');
     const now = c.key ? getPath(h.spec, c.key) : undefined;
     let next;
+    if (boundsOnly && c.type === 'text') continue;
     if (c.type === 'text' && /\b(prefix|suffix|unit name)$/i.test(label) && now) next = '';
     else if (c.type === 'text' && /^[xy] axis (title|label)$/i.test(label) && now) {
       const i = col(label[0].toLowerCase());
@@ -102,7 +105,7 @@ export function fitToData(def, h, table) {
       // A scatter's minimum and units have no control of their own. They sit
       // beside its maximum (opts.xMax, opts.xMin, opts.xPrefix), and an
       // example's yMin of 2 hides every point below it.
-      for (const [part, value] of axis >= 0 ? [['Min', min], ['Prefix', ''], ['Suffix', '']] : []) {
+      for (const [part, value] of axis >= 0 ? [['Min', min], ...(boundsOnly ? [] : [['Prefix', ''], ['Suffix', '']])] : []) {
         const key = c.key.replace(/Max$/, part);
         const was = getPath(h.spec, key);
         if (key === c.key || was === undefined || was === value) continue;

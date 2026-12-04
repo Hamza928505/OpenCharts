@@ -341,12 +341,19 @@ the model makes the chart: you watch each step it takes, and the chart opens
 in the studio with an ID, kept as a draft in My charts. Without a table it works
 on the data the open chart already holds.
 
+It changes charts you already have too: "update chart mx9l9fqw-2: log scale,
+title it Q3", or "only the top five" for the open one. It can change only
+what the chart's own controls can (its settings, caption and colours) or
+rebuild its data from the table, and each change is one step that Ctrl+Z, or
+the Undo button under it, takes back.
+
 It runs on **your own key**, sent from your browser to the provider you choose:
 Gemini, Groq, OpenRouter and Mistral have free plans, Ollama runs on your own
 computer, and Claude or any OpenAI-compatible address works too. There is no
 OpenCharts server in between. What the provider is sent is your messages, a
-short profile of the table and up to 40 of its rows; the gear in the column
-says this per provider.
+short profile of the table and up to 40 of its rows, and, when you ask it to
+change a chart, the names and IDs of your saved charts and the settings of the
+one it changes; the gear in the column says this per provider.
 
 **The model never writes a number into a chart.** It picks a chart and says how
 to reshape the table, by column name, with the same steps as the Shape tab;
