@@ -46,11 +46,16 @@ ECharts' NOTICE and D3 subcomponent license, are preserved in
 | [standardwebhooks](https://github.com/standard-webhooks/standard-webhooks) (bundled with it) | 1.3.0 | MIT | Standard Webhooks |
 | [@stablelib/base64](https://github.com/StableLib/stablelib) (bundled with it) | 1.0.1 | MIT | Copyright (C) 2016 Dmitry Chestnykh |
 | [fast-sha256](https://github.com/dchest/fast-sha256-js) (bundled with it) | 1.3.0 | Unlicense | public domain |
+| [Thinking Orbs](https://www.npmjs.com/package/@yogesharc/thinking-orbs) | 0.1.2 | MIT | Copyright (c) 2026 Yogesh |
 
 `lib/anthropic-sdk.mjs` is the SDK and its dependencies bundled into one
 browser module by `tools/vendor-anthropic.mjs`. The studio loads it only when a
 reader chooses Anthropic in AI settings; no chart uses it and no export names
 it. Each bundled package's licence is kept in `lib/licenses/anthropic-sdk-*`.
+
+`lib/thinking-orbs/orb-core.js` is the package's dependency-free build
+(`dist/orb-core.js`), copied unchanged. The studio loads it the first time the
+AI column shows a step. Its licence is `lib/licenses/thinking-orbs-LICENSE`.
 
 `world-atlas` is boundary *data* rather than a script. Its `countries-110m.json`
 is committed as `data/countries-110m.json` and served from the site's own

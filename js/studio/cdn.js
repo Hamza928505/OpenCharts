@@ -323,6 +323,18 @@ export const STUDIO_CODE = {
     local: 'lib/anthropic-sdk.mjs',
     role: 'Talks to Claude when a reader picks Anthropic and adds their own key; loaded only then. Bundled with its dependencies by tools/vendor-anthropic.mjs',
   },
+  thinkingOrbs: {
+    key: 'thinkingOrbs',
+    kind: 'studio',
+    name: 'Thinking Orbs',
+    version: '0.1.2',
+    license: 'MIT',
+    provider: 'npm',
+    homepage: 'https://www.npmjs.com/package/@yogesharc/thinking-orbs',
+    url: null,
+    local: 'lib/thinking-orbs/orb-core.js',
+    role: 'The animated mark beside Ask AI\'s steps, showing what the model is doing; loaded when the AI column first works. The package\'s dependency-free build, copied unchanged',
+  },
 };
 
 export const ALL_STUDIO_CODE = Object.values(STUDIO_CODE);

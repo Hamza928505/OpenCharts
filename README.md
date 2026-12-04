@@ -217,7 +217,9 @@ BI platform has are missing on purpose, and each one is the same trade.
 - **Accounts, permissions, row-level security.** There is no server to hold
   them. Nothing is uploaded: your table is read in this browser, saved charts
   live in this browser's storage, and a share link *is* the document. That is
-  also why there is nobody to ask for access — and nobody to lock you out.
+  also why there is nobody to ask for access — and nobody to lock you out. The
+  one exception is yours to make: Ask AI sends what it says it sends to the AI
+  provider you chose, with your key, and nowhere else.
 
 ## Code output
 
@@ -330,6 +332,28 @@ Both run the same `profile.js`, `DataMatch.js`, `recommend.js`,
 resulting chart holds the expected rows without silent zero-fills or ungrouped
 duplicate labels, and return a shareable studio link or a standalone `.html`
 page.
+
+### Asking for one in the studio
+
+**Ask AI** (Ctrl/Cmd+I) opens a column beside the chart. Attach a file, paste
+a table or put a link to a CSV in your message, say what you want to see, and
+the model makes the chart: you watch each step it takes, and the chart opens
+in the studio with an ID, kept as a draft in My charts. Without a table it works
+on the data the open chart already holds.
+
+It runs on **your own key**, sent from your browser to the provider you choose:
+Gemini, Groq, OpenRouter and Mistral have free plans, Ollama runs on your own
+computer, and Claude or any OpenAI-compatible address works too. There is no
+OpenCharts server in between. What the provider is sent is your messages, a
+short profile of the table and up to 40 of its rows; the gear in the column
+says this per provider.
+
+**The model never writes a number into a chart.** It picks a chart and says how
+to reshape the table, by column name, with the same steps as the Shape tab;
+the studio does the arithmetic on your whole table. So a total on the chart is
+the total in your file, whatever the model's reply says. A link in your message
+is fetched by your browser, once; the model has no way to fetch anything, so an
+address sitting in a cell is never followed.
 
 ## Not sure how to read a chart?
 
