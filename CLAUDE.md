@@ -51,6 +51,12 @@ the same four out loud under "What this deliberately is not", because a tool
 that will not say what it is not gets judged as a worse version of something
 it never tried to be.
 
+"Nothing is uploaded" has one exception, and the reader makes it: **Ask AI**
+sends their messages, a profile of the table and some of its rows to the AI
+provider they chose, with their own key, from their own browser. It does not
+bend the renderer rule — the model names a chart and a recipe, and the numbers
+are worked out here from the whole table (see "Asking for a chart").
+
 ## Architecture
 
 ### The registry is the source of truth
@@ -1121,8 +1127,11 @@ same way (300–560px, 360 to start). Four rules, each checked:
   on a narrow screen a column that opened on load would cover the chart;
   `?ai=1` (the workspace page's `Ask AI`) is the one way to ask for it there.
 
-Until the chat lands it holds a placeholder: "Add your key to start", or the
+It holds the conversation (see "Asking for a chart"), loaded the first time the
+column opens. Before the first message it says "Add your key to start", or the
 provider it will use, with the settings gear (`#btn-ai-settings`) in its head.
+On a narrow screen a chart the conversation opens closes the drawer, which
+would otherwise cover it.
 
 **Focus** (`body[data-focus="1"]`, Ctrl/Cmd+Shift+F, Escape to leave) hides
 every panel but the plate. Distinct from `[data-embed]`, which strips the studio
@@ -1513,7 +1522,9 @@ One rule, applied everywhere: **motion starts where the user acted.** A press
 sinks under the finger, a ripple opens from the exact pixel clicked, a sheen
 tracks the cursor across a card, and the data dialog grows out of the button
 that opened it. Nothing loops, drifts or plays on arrival — animation that runs
-on its own is decoration, and there is none of it here.
+on its own is decoration, and there is none of it here. The one thing that moves
+by itself, Ask AI's orb, moves only while a request the reader sent is running,
+and is still the moment it ends.
 
 The scale is four tokens in `:root`: `--dur-fast` (90ms) is acknowledgement,
 `--dur` (180ms) is a state change you watch, `--dur-slow` (300ms) is something
@@ -2518,6 +2529,65 @@ The suite's AI checks run on **a page of their own**, with every provider host
 routed: a provider answering 429 is the point of one check, and the browser
 logs that as a console error the main page's check would rightly refuse.
 
+### Asking for a chart
+
+`AiPanel.js` is the conversation in the AI column; `ai-tools.js` is what the
+model can do; `ai-prompt.js` is what it is told; `ai-timeline.js` shows what it
+did. The rule the removed AI work (`86e4e8d`) kept is kept here: **numbers never
+come from the model.** It has three tools — `table_overview`, `read_rows`,
+`create_chart` — and the last takes a chart id and a recipe of column names.
+`buildChart` runs the recipe with `recipe.js`, reads the result with the
+chart's own `applyData` (or `facetByColumn`), takes the example's dress off with
+`fit.js` and writes the title into the caption: the path the choose-chart skill
+takes, so a recipe means one thing in a terminal and in the studio. A total on
+the chart is the total in the file whatever the model's reply says, and the
+suite checks exactly that.
+
+Six rules, each checked:
+
+- **The tools are pure.** Nothing in `ai-tools.js` touches the page, the shelf
+  or the network, so `test/ai-tools.mjs` runs all of it under Node, in CI. The
+  panel keeps what `create_chart` makes through `ctx.keep`: a draft under a
+  fresh `newChartId()`, whose ID goes back to the model and onto the card.
+- **Every input is checked against its schema before it runs**
+  (`validateInput`), unknown keys included. A free model sends what it sends, and
+  a tolerant parser can hand over half an input. A broken call is an error
+  result naming what was wrong, never a throw; the model gets two retries in
+  the prompt's words and `MAX_TURNS` (8) in the panel's.
+- **The schemas declare every property.** Gemini refuses an object schema with
+  none, so a recipe step lists every key `transform.js` knows rather than
+  `{ type: 'object' }`; the Node test walks them.
+- **Small enough for a free plan.** Groq's free tier allows 8,000 tokens a
+  minute. The prompt is rules only (about 2,200 characters, step syntax
+  generated from `OPS`/`TESTS`/`AGGREGATES` with a form per op that the test
+  holds), and `table_overview` sends the readable charts as ids by category,
+  six suggestions, the views' recipes and at most 40 rows in 4,000 characters.
+  Past 24 columns each column is a name, a type and a role, and quality notes
+  past eight are counted, which took a 71-column World Bank file from 33K
+  characters to 15K.
+- **A link is read by the page, never the model.** Only a link in the reader's
+  own message is fetched, once, by `readDataUrl`, as a step of its own. The
+  model has no fetch tool, so an address in a cell or a reply is never followed;
+  the suite plants one in a cell and routes its host to a trap.
+- **The model hears about a table once.** The user turn is prefixed
+  `[Table: …]` when the table differs from the last one it was told about, and
+  what the reader sees is what they typed. Without an attachment the table is
+  the open chart's (`facetSource` or `def.toText`).
+
+The first chart a request makes opens in the studio as its draft (`_openMade`,
+which is `load` plus `_kept`); the rest wait on their cards, whose Open reads
+the kept version, since it may have been edited since. A request that failed
+before any answer pops its user turn, so a resend is not two of the same.
+
+The timeline is native `<details>` all the way down, text through
+`textContent` only. A step opens on failure, because the reason is the point of
+it. The orb is `lib/thinking-orbs/orb-core.js` (Thinking Orbs 0.1.2, MIT, the
+package's dependency-free build copied unchanged and credited from
+`STUDIO_CODE`); `mountOrb` has no state setter, so a new state is a new orb. It
+moves only while a request the reader sent is running, holds still under
+reduced motion on its own, and **rests while off screen** — a check that
+measures it has to put it where it can be seen.
+
 ### The choose-chart skill
 
 `.claude/skills/choose-chart/` is a Claude Code skill: an assistant working in
@@ -2584,7 +2654,8 @@ there is no window under Node.
 **And the link takes off the example's dress.** `applyData` replaces the
 numbers and keeps the presentation, so a link put 3,260 commits on an axis
 reading `$3500K`, and 150 iris flowers under "Avg order value ($)" on a 0–100
-axis that squashed them into a corner. `fitToData` clears prefixes, suffixes
+axis that squashed them into a corner. `fitToData` (in `js/studio/fit.js`,
+shared with Ask AI; the skill prints what it returns) clears prefixes, suffixes
 and unit names and gives the x and y titles the reader's own column names.
 Each column is traced by its values, because a chart may put the first column
 on x. It also sizes each bound slider to the data, measuring error bars to the
@@ -2957,6 +3028,11 @@ the values it changed are shown by the series widget next door.
 | `ai-providers.js` | The provider presets and the two adapters — the Anthropic SDK and one OpenAI-compatible `fetch` — behind one shape for tools, turns and replies |
 | `ai.js` | Which provider and model, and the reader's key: in memory, or in localStorage only when remembered |
 | `AiSettings.js` | The AI settings dialog — provider, key, model, Test, and what is sent where |
+| `AiPanel.js` | The conversation in the AI column — the attached table, the request loop, the chart cards |
+| `ai-tools.js` | What the model can do: look at the table, read rows, make a chart from a recipe. Pure; checks every input |
+| `ai-prompt.js` | The rules the model is given, with the recipe step syntax |
+| `ai-timeline.js` | One request's steps as they happen, and the orb |
+| `fit.js` | Takes the example's prefixes, units and axis bounds off a chart that now holds somebody else's numbers |
 | `StudioApp.js` | Studio page orchestration |
 | `GalleryApp.js` | Gallery grid with lazy live previews — of the reader's own table once they bring one — and the per-tile prompt button |
 | `highlight.js` | Small syntax highlighter for the code panel |
@@ -3019,7 +3095,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **929 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1042 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above
@@ -3033,7 +3109,7 @@ for columns), annotating a chart,
 queued previews and forgiving hover, splitting one table into small
 multiples, editing a colour wherever it is shown, undo and redo across the
 whole spec, a resizable controls column, what comes out of the printer, several
-saved charts on one board, and console
+saved charts on one board, a chart made by asking the AI, and console
 cleanliness.
 
 A second check has now earned as much: **what the editor writes, it must be
@@ -3160,6 +3236,8 @@ No npm install. The studio pages load:
   when a reader picks Anthropic in AI settings. The one third-party request
   the site makes on its own account is to the AI provider a reader adds,
   with that reader's key
+- Thinking Orbs from `lib/thinking-orbs/orb-core.js`, through `import()`, the
+  first time Ask AI shows a step
 - System font fallbacks for the interface; no third-party font request at page load
 
 Bootstrap and SweetAlert2 have been **removed from the project entirely** — the

@@ -2649,6 +2649,107 @@ input[type="range"]::-moz-range-thumb {
 .ai-start { margin: auto 0; display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; }
 .ai-start-title { margin: 0; font-weight: 600; color: var(--ink); }
 .ai-start-text { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ai-start[hidden] { display: none; }
+
+/* The conversation. Message classes are `ai-msg-*`: `.ai-note` is the settings dialog's. */
+.ai-log { display: flex; flex-direction: column; gap: .7rem; }
+.ai-msg { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-msg-user {
+  align-self: flex-end; max-width: 88%;
+  padding: .5rem .75rem;
+  background: var(--accent-wash); border: 1px solid var(--accent-line);
+  border-radius: var(--r) var(--r) var(--r-xs) var(--r);
+}
+.ai-msg-note { font-size: 12px; color: var(--ink-faint); }
+.ai-msg-error {
+  padding: .5rem .75rem; color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
+  background: color-mix(in srgb, var(--bad) 6%, transparent);
+  border-radius: var(--r);
+}
+.ai-msg-error .btn { margin-top: .5rem; white-space: nowrap; }
+
+/* One request's steps: a disclosure over a list, a thin line down its left. */
+.ai-run { border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface-2); }
+.ai-run-head {
+  display: flex; align-items: center; gap: .55rem;
+  padding: .5rem .7rem; cursor: pointer; list-style: none; font-size: 13px;
+}
+.ai-run-head::-webkit-details-marker { display: none; }
+.ai-run-head::after { content: '▾'; font-size: 11px; color: var(--ink-faint); transition: transform var(--dur) var(--ease); }
+.ai-run:not([open]) > .ai-run-head::after { transform: rotate(-90deg); }
+.ai-orb-slot { width: 20px; height: 20px; flex: none; display: inline-flex; color: var(--accent); }
+.ai-orb-slot svg { width: 20px; height: 20px; }
+.ai-run.is-failed .ai-orb-slot { color: var(--bad); }
+.ai-run-title { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.ai-run-status { margin-left: auto; min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--ink-soft); text-align: right; overflow-wrap: anywhere; }
+.ai-steps { position: relative; list-style: none; margin: 0; padding: 0 .7rem .5rem; }
+.ai-steps:empty { display: none; }
+.ai-steps::before {
+  content: ''; position: absolute; left: calc(.7rem + 7px); top: .5rem; bottom: 1rem;
+  width: 1px; background: var(--rule-firm);
+}
+.ai-step { position: relative; font-size: 12.5px; color: var(--ink); }
+.ai-step-row { display: flex; align-items: center; gap: .55rem; padding: .3rem 0; min-width: 0; }
+.ai-step-dot {
+  position: relative; z-index: 1; flex: none;
+  width: 15px; height: 15px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  font-size: 9.5px; font-weight: 700; line-height: 1;
+  background: var(--surface); border: 1px solid var(--rule-firm); color: var(--ink-faint);
+}
+.ai-step.is-pending { color: var(--ink-soft); }
+.ai-step.is-pending .ai-step-dot { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--accent-ink); }
+.ai-step.is-done .ai-step-dot { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent); }
+.ai-step.is-error .ai-step-dot { background: var(--surface); border-color: var(--bad); color: var(--bad); }
+.ai-step.is-error .ai-step-title { color: var(--bad); }
+.ai-step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-step-time { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+.ai-step-more > summary { list-style: none; cursor: pointer; border-radius: var(--r-xs); }
+.ai-step-more > summary::-webkit-details-marker { display: none; }
+.ai-step-more > summary .ai-step-time::after { content: ' ▸'; }
+.ai-step-more[open] > summary .ai-step-time::after { content: ' ▾'; }
+.ai-step-detail {
+  margin: 0 0 .35rem calc(15px + .55rem); padding: .45rem .6rem;
+  font-size: 12px; line-height: 1.5; color: var(--ink-soft);
+  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-sm);
+}
+.ai-step-detail p { margin: 0; overflow-wrap: anywhere; }
+.ai-step-detail p + p { margin-top: .3rem; }
+.ai-step.is-error .ai-step-detail { color: var(--bad); }
+
+/* A chart it made: name, type, ID, and the way back to it. */
+.ai-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .7rem; align-items: center;
+  padding: .6rem .75rem; background: var(--surface);
+  border: 1px solid var(--rule); border-left: 3px solid var(--accent-solid); border-radius: var(--r);
+}
+.ai-card-name { grid-column: 1; font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.ai-card-kind { grid-column: 1; font-size: 12px; color: var(--ink-soft); }
+.ai-card-id { grid-column: 1; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+.ai-card .btn { grid-column: 2; grid-row: 1 / span 3; }
+
+/* The box at the bottom, outside the scroll, so it is always there. */
+.ai-compose {
+  flex: none; display: flex; flex-direction: column; gap: .5rem;
+  padding: .7rem 1.1rem .9rem; background: var(--surface); border-top: 1px solid var(--rule);
+}
+.ai-input { min-height: 3.6rem; max-height: 40vh; font-size: 13.5px; }
+.ai-compose-bar { display: flex; align-items: center; gap: .4rem; }
+.ai-compose-gap { flex: 1; }
+.btn.ai-send.is-stop { background: var(--surface); color: var(--bad); border-color: var(--bad); }
+.ai-attached {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .55rem;
+  padding: .35rem .5rem; font-size: 12px;
+  background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: var(--r-sm);
+}
+.ai-attached[hidden] { display: none; }
+.ai-attached-name { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.ai-attached-size { color: var(--ink-soft); }
+.ai-attached-sheet { width: auto; padding: .15rem .4rem; font-size: 12px; }
+.ai-attached-x { margin-left: auto; padding: 0 .25rem; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
+.ai-attached-x:hover { color: var(--ink); }
+.ai-col.is-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
 
 /* Its grip sits on the column's left edge, which is fixed too. */
 .ai-grip { position: fixed; left: auto; right: calc(var(--ai-w) - 4px); z-index: 41; }
