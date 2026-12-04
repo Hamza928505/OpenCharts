@@ -34,7 +34,7 @@ const seconds = (ms) => (ms < 1000 ? `${Math.max(0.1, ms / 1000).toFixed(1)}s` :
  *   step(title: string): {done(title?: string, detail?: string[]): void, fail(message: string, title?: string): void},
  *   finish(ok: boolean, status: string): void, destroy(): void }}
  */
-export function createTimeline(parent, { title = 'Making your chart' } = {}) {
+export function createTimeline(parent, { title = 'Working on your chart' } = {}) {
   const run = el('details', 'ai-run');
   run.open = true;
   const head = el('summary', 'ai-run-head');

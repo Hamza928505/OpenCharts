@@ -362,8 +362,13 @@ export class StudioApp {
   _mountAiPanel() {
     this._aiPanel ||= import('./AiPanel.js')
       .then(({ AiPanel }) => new AiPanel($('#ai-col'), {
-        current: () => ({ def: this.def, spec: this.spec }),
+        current: () => ({ id: this.chartId, def: this.def, spec: this.spec }),
         openMade: (entry) => this._openMade(entry),
+        // An AI edit is one undo step, like a pasted spec. The state it left is
+        // the token its Undo button carries: it undoes only while nothing has
+        // happened to the chart since.
+        applyEdit: (spec) => { this._applySpec({ spec }); return this.lastCommitted; },
+        undoEdit: (token) => this.lastCommitted === token && this.undo(),
         openSettings: () => this._aiSettings(),
       }))
       .catch((e) => { this._aiPanel = null; toast(`Ask AI could not load: ${e.message}`, 'bad'); return null; });

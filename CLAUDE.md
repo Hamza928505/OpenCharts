@@ -2534,8 +2534,9 @@ logs that as a console error the main page's check would rightly refuse.
 `AiPanel.js` is the conversation in the AI column; `ai-tools.js` is what the
 model can do; `ai-prompt.js` is what it is told; `ai-timeline.js` shows what it
 did. The rule the removed AI work (`86e4e8d`) kept is kept here: **numbers never
-come from the model.** It has three tools — `table_overview`, `read_rows`,
+come from the model.** Three tools make a chart — `table_overview`, `read_rows`,
 `create_chart` — and the last takes a chart id and a recipe of column names.
+Five more change one (see "Changing a chart by ID" below).
 `buildChart` runs the recipe with `recipe.js`, reads the result with the
 chart's own `applyData` (or `facetByColumn`), takes the example's dress off with
 `fit.js` and writes the title into the caption: the path the choose-chart skill
@@ -2558,7 +2559,7 @@ Six rules, each checked:
   none, so a recipe step lists every key `transform.js` knows rather than
   `{ type: 'object' }`; the Node test walks them.
 - **Small enough for a free plan.** Groq's free tier allows 8,000 tokens a
-  minute. The prompt is rules only (about 2,200 characters, step syntax
+  minute. The prompt is rules only (about 2,700 characters, step syntax
   generated from `OPS`/`TESTS`/`AGGREGATES` with a form per op that the test
   holds), and `table_overview` sends the readable charts as ids by category,
   six suggestions, the views' recipes and at most 40 rows in 4,000 characters.
@@ -2587,6 +2588,41 @@ package's dependency-free build copied unchanged and credited from
 moves only while a request the reader sent is running, holds still under
 reduced motion on its own, and **rests while off screen** — a check that
 measures it has to put it where it can be seen.
+
+#### Changing a chart by ID
+
+"Update chart mx9l9fqw-2: log scale, title it Q3" is `open_chart` (the
+`?saved=` door, through `_openMade`), `get_chart`, then `update_chart` or
+`reshape_chart`. `list_my_charts` finds an ID from a name, and the prompt names
+the open chart's ID, so "this chart" needs no lookup. Opening another chart
+mid-request also changes the table when nothing is attached, since the table
+is then the open chart's, and the model is told which.
+
+`update_chart` sets keys **the chart has a control for**, and nothing else:
+`seg` and `select` take one of their options, a `slider` a number inside its
+range, a `toggle` true or false, `color` a hex, `text` at most 200 characters.
+The caption and the colours have fields of their own; colours go through
+`paletteOf(def, spec).set`, so they land wherever this chart keeps them. A key
+naming the data (`labels`, `series`, `values`) is refused and pointed at
+`reshape_chart`, so a model cannot type numbers in by another door. A call is
+**all or nothing**: `editChart` works on a copy and throws at the first wrong
+key or value, so the half that was right is not applied either. Each change
+comes back in the sidebar's words ("Value scale: Linear → Log").
+
+`reshape_chart` is `buildChart` given the open spec as its base: it keeps the
+type, look, caption and ID, drops a split the new recipe does not ask for, and
+refits only the axis bounds (`fitToData(..., { boundsOnly: true })`). The full
+fit would clear a prefix the reader set since, which the Node test checks.
+
+**An edit is one undo step**, through `_applySpec`, the door a pasted spec
+uses (`_commit({ step: true })`). The conversation adds an Undo button, because
+Ctrl+Z in the message box undoes text, not the chart. The button carries
+`lastCommitted` as its token and undoes only while that is still the state, so
+it cannot undo something the reader did afterwards.
+
+Left out: notes, reference lines, the facet and a map's countries. The model is
+told they cannot be changed from the conversation rather than given a door
+that half works.
 
 ### The choose-chart skill
 
@@ -3029,7 +3065,7 @@ the values it changed are shown by the series widget next door.
 | `ai.js` | Which provider and model, and the reader's key: in memory, or in localStorage only when remembered |
 | `AiSettings.js` | The AI settings dialog — provider, key, model, Test, and what is sent where |
 | `AiPanel.js` | The conversation in the AI column — the attached table, the request loop, the chart cards |
-| `ai-tools.js` | What the model can do: look at the table, read rows, make a chart from a recipe. Pure; checks every input |
+| `ai-tools.js` | What the model can do: look at the table, read rows, make a chart from a recipe, and change a kept chart by ID within its own controls. Pure; checks every input |
 | `ai-prompt.js` | The rules the model is given, with the recipe step syntax |
 | `ai-timeline.js` | One request's steps as they happen, and the orb |
 | `fit.js` | Takes the example's prefixes, units and axis bounds off a chart that now holds somebody else's numbers |
@@ -3095,7 +3131,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **1042 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1054 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above
@@ -3109,7 +3145,7 @@ for columns), annotating a chart,
 queued previews and forgiving hover, splitting one table into small
 multiples, editing a colour wherever it is shown, undo and redo across the
 whole spec, a resizable controls column, what comes out of the printer, several
-saved charts on one board, a chart made by asking the AI, and console
+saved charts on one board, a chart made and changed by asking the AI, and console
 cleanliness.
 
 A second check has now earned as much: **what the editor writes, it must be

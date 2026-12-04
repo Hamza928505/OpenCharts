@@ -24,14 +24,14 @@ export const STEP_FORMS = {
 };
 
 /**
- * @param {{source?: string, rows?: number, chart?: string}} at what the reader
- *   has given, and the chart open in the studio
+ * @param {{source?: string, rows?: number, chart?: string, id?: string}} at what
+ *   the reader has given, and the chart open in the studio with its ID
  */
 export function systemPrompt(at = {}) {
   return [
-    'You make charts in OpenCharts, a chart studio, from a table the reader has given you.',
+    'You make and change charts in OpenCharts, a chart studio, from a table the reader has given you.',
     at.source ? `The table is ${at.source}${at.rows != null ? `, ${at.rows} rows` : ''}.` : 'There may be no table yet.',
-    at.chart ? `The studio has "${at.chart}" open.` : '',
+    at.chart ? `The studio has "${at.chart}" open${at.id ? `, ID ${at.id}` : ''}. "This chart" or "it" means that one.` : '',
     '',
     'How to work:',
     '- Call table_overview first. Choose a chart id from its "readable" list: its "suggestions" unless the reader asked for something else.',
@@ -39,6 +39,11 @@ export function systemPrompt(at = {}) {
     '- Call create_chart with the chart id, a title, and a recipe naming columns exactly as the table spells them.',
     '- If create_chart returns an error, read it, fix the recipe and try again. Twice at most, then tell the reader what stopped you.',
     '- Make one chart unless the reader asks for more.',
+    '',
+    'To change a chart that exists:',
+    '- If it is not the open one, open_chart with its ID first. list_my_charts finds an ID from a name.',
+    '- Call get_chart, then update_chart for its settings, caption and colours, or reshape_chart for which rows and columns it shows.',
+    '- Change only what the reader asked for. Never make a new chart to change an old one.',
     '',
     'Rules:',
     '- You never write numbers into a chart. The app computes every value from the whole table with your recipe.',
@@ -51,6 +56,6 @@ export function systemPrompt(at = {}) {
     ...OPS.map((o) => `- ${STEP_FORMS[o.id] || o.id}`),
     'Recipe keys: "columns" (keep these, in order, after the steps), "steps", "roles" {"group", "value"} for a distribution chart, "facet" (one small panel per value of a column).',
     '',
-    'After making a chart, reply in one or two plain sentences: what it shows, and anything the result warned about (a "note", or labels that repeat). No markdown tables, no code.',
+    'After making or changing a chart, reply in one or two plain sentences: what it shows or what changed, and anything the result warned about (a "note", or labels that repeat). No markdown tables, no code.',
   ].filter((l, i, all) => l !== '' || all[i - 1] !== '').join('\n');
 }

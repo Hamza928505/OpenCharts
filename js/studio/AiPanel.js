@@ -4,7 +4,9 @@
  * The reader gives it a table — a file, a paste, or a link in their message —
  * and says what they want. The model looks at the table and makes charts
  * through the tools in `ai-tools.js`; every chart is kept as a draft with an
- * ID, and the first one a request makes opens in the studio.
+ * ID, and the first one a request makes opens in the studio. It changes a
+ * chart by ID the same way: each change is one undo step, with an Undo
+ * button in the conversation, because Ctrl+Z in the message box undoes text.
  *
  * Three things it holds to:
  *
@@ -26,12 +28,15 @@ import { parseTable, looksLikeTable } from './dataio.js';
 import { readDataFile, readDataUrl, ACCEPTED } from './fileimport.js';
 import { facetSource } from './facet.js';
 import { getChart } from './registry.js';
-import { saveChart, getSaved, newChartId } from './shelf.js';
+import { saveChart, getSaved, listSaved, newChartId } from './shelf.js';
 
 /** Model replies per request. A model that has not finished by then is going round in circles. */
 export const MAX_TURNS = 8;
 const LINK = /\bhttps?:\/\/[^\s<>"'`]+/i;
-const ORB_OF = { table_overview: 'searching', read_rows: 'searching', create_chart: 'working' };
+const ORB_OF = {
+  table_overview: 'searching', read_rows: 'searching', list_my_charts: 'searching', get_chart: 'searching',
+  create_chart: 'working', open_chart: 'working', update_chart: 'working', reshape_chart: 'working',
+};
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -84,6 +89,30 @@ function describe(call, result) {
         ],
       };
     }
+    case 'list_my_charts':
+      return { doing: 'Looking in My charts', failed: 'Could not look in My charts', done: `Found ${plural((out.charts || []).length, 'kept chart')}`, detail: [] };
+    case 'open_chart':
+      return { doing: `Opening ${i.id}`, failed: `Could not open ${i.id}`, done: `Opened ${out.name || i.id} · ${i.id}`, detail: [] };
+    case 'get_chart':
+      return { doing: 'Reading the chart', failed: 'Could not read the chart', done: `Read the ${out.type || 'chart'}${out.id ? ` · ${out.id}` : ''}`, detail: [] };
+    case 'update_chart': {
+      const n = (out.changed || []).length;
+      return { doing: 'Changing the chart', failed: 'Could not change the chart', done: n ? `Made ${plural(n, 'change')}` : 'Nothing to change', detail: [...(out.changed || []), out.note || ''] };
+    }
+    case 'reshape_chart': {
+      const h = out.holds;
+      return {
+        doing: 'Reshaping the chart’s data',
+        failed: 'Could not reshape the data',
+        done: 'Reshaped the data',
+        detail: [
+          ...(out.steps || []),
+          h ? `Holds ${h.columns.join(', ')}: ${plural(h.rows, 'row')}.` : '',
+          out.note || '',
+          ...(out.adjusted || []).map((a) => `Changed ${a}.`),
+        ],
+      };
+    }
     default: return { doing: `Calling ${call.name}`, failed: `No tool called ${call.name}`, done: call.name, detail: [] };
   }
 }
@@ -91,7 +120,8 @@ function describe(call, result) {
 export class AiPanel {
   /**
    * @param {HTMLElement} col the AI column
-   * @param {{current(): {def: object, spec: object}, openMade(entry: object): void, openSettings(): Promise<void>}} app
+   * @param {{current(): {id: string, def: object, spec: object}, openMade(entry: object): void,
+   *   applyEdit(spec: object): string, undoEdit(token: string): boolean, openSettings(): Promise<void>}} app
    */
   constructor(col, app) {
     this.app = app;
@@ -271,6 +301,20 @@ export class AiPanel {
     return { id: res.entry.id };
   }
 
+  /** An edit the model made: said, with the way back to before it. */
+  edited({ id, undo }) {
+    const { def, spec } = this.app.current();
+    const m = this.say('note', `Changed ${spec.caption?.title || def.title} · ${id}. `);
+    if (undo == null) return;
+    const b = button('btn btn-sm', 'Undo');
+    b.addEventListener('click', () => {
+      b.disabled = true;
+      // Only while this edit is still the last thing that happened to the chart.
+      if (!this.app.undoEdit(undo)) this.say('note', 'The chart has changed since, so this was not undone. Undo in the code bar steps back one change at a time.');
+    });
+    m.append(b);
+  }
+
   reset() {
     if (this.ctrl) this.ctrl.abort();
     this.messages = [];
@@ -313,12 +357,13 @@ export class AiPanel {
     this._busy(true);
     const before = this.messages.length;
     let made = 0;
+    let changed = 0;
     let retry = false;
     try {
       const link = (text.match(LINK) || [])[0];
       if (link && !(await this._readLink(link.replace(/[.,;:!?)\]]+$/, ''), tl))) return;
-      const src = this.tableNow();
-      const { def } = this.app.current();
+      let src = this.tableNow();
+      const { id, def } = this.app.current();
       // The model hears about a table once, and again only when it changes.
       const told = src ? `${src.source}|${src.table.rows.length}|${src.table.headers.join(',')}` : '';
       const content = src && told !== this.told
@@ -326,7 +371,28 @@ export class AiPanel {
         : text;
       this.told = told;
       this.messages.push({ role: 'user', content });
-      const system = systemPrompt({ source: src && src.source, rows: src && src.table.rows.length, chart: def && def.id });
+      const system = systemPrompt({ source: src && src.source, rows: src && src.table.rows.length, chart: def && def.id, id });
+      const ctx = {
+        get table() { return src ? src.table : null; },
+        get source() { return src && src.source; },
+        question: text,
+        keep: (m) => this.keep(m),
+        chart: () => { const c = this.app.current(); return c.def ? c : null; },
+        charts: () => listSaved(),
+        open: (want) => {
+          const entry = getSaved(String(want).trim());
+          if (!entry) return { ok: false, message: `No chart has the ID "${want}" on this browser. list_my_charts lists them.` };
+          if (!getChart(entry.chart)) return { ok: false, message: `"${entry.id}" is a "${entry.chart}", which this library does not have.` };
+          this.app.openMade(entry);
+          // Without an attachment the table is the open chart's, and that just changed.
+          if (!this.table) src = this.tableNow();
+          return {
+            ok: true, id: entry.id, name: entry.name, chart: entry.chart,
+            table: src ? `${src.source}, ${plural(src.table.rows.length, 'row')}, columns ${src.table.headers.join(', ')}` : 'none',
+          };
+        },
+        apply: (spec) => this.app.applyEdit(spec),
+      };
       for (let turn = 0; ; turn++) {
         if (turn >= MAX_TURNS) {
           tl.finish(false, 'Stopped');
@@ -348,7 +414,7 @@ export class AiPanel {
         }
         if (!reply.toolCalls.length) {
           if (reply.stop === 'length') this.say('error', 'The reply was cut off at its length limit.');
-          tl.finish(true, made ? `Made ${plural(made, 'chart')}` : 'Done');
+          tl.finish(true, made ? `Made ${plural(made, 'chart')}` : changed ? 'Changed the chart' : 'Done');
           return;
         }
         const results = [];
@@ -363,7 +429,7 @@ export class AiPanel {
           const step = tl.step(d.doing);
           tl.state(ORB_OF[call.name] || 'working', d.doing);
           await tick(); // let the step paint before the work, which is synchronous
-          const r = runTool(call, { table: src ? src.table : null, source: src && src.source, question: text, keep: (m) => this.keep(m) });
+          const r = runTool(call, ctx);
           results.push({ id: call.id, content: r.content, isError: r.isError });
           if (r.isError) {
             retry = true;
@@ -372,6 +438,7 @@ export class AiPanel {
           }
           const done = describe(call, r);
           step.done(done.done, done.detail);
+          if (r.edited) { changed++; this.edited(r.edited); }
           if (r.made) {
             made++;
             this.card(r.made);
