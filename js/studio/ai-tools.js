@@ -32,7 +32,7 @@ import { checkRecipe, applyRecipe, colIndex, RecipeError } from './recipe.js';
 import { facetByColumn } from './facet.js';
 import { fitToData } from './fit.js';
 import { tidyCaption, CAPTION_FIELDS } from './caption.js';
-import { OPS, TESTS, AGGREGATES } from './transform.js';
+import { OPS, TESTS, AGGREGATES, numericColumns, toNumber } from './transform.js';
 import { paletteOf } from './cvd.js';
 import { getPath, setPath } from './fit.js';
 
@@ -328,18 +328,39 @@ export function buildChart(table, { chart, title, subtitle, recipe = {} }, base 
   if (!whole.rows.length) throw new RecipeError(`The steps left no rows. ${made.steps.join(' ')}`);
   const by = recipe.facet == null ? -1 : colIndex(whole.headers, recipe.facet, 'facet');
   const body = by < 0 ? whole : without(whole, by);
-  const rank = rankCharts(body);
+  // A blank or a word in a column of numbers would be drawn as 0, and nobody here
+  // can fix the cell. So the chart is matched with those cells blank, and a row
+  // holding one in a column the chart reads is left out, which the steps say.
+  const numeric = new Set(numericColumns(body));
+  const unread = (r, c) => numeric.has(c) && !Number.isFinite(toNumber(r[c]));
+  const probe = { ...body, rows: body.rows.map((r) => r.map((v, c) => (unread(r, c) ? '' : v))) };
+  const rank = rankCharts(probe);
   const entry = [...rank.fits, ...rank.partial].find((e) => e.def.id === def.id);
   if (!entry) {
     const miss = rank.misses.find((e) => e.def.id === def.id);
     throw new RecipeError(`"${def.id}" cannot read that table (columns ${body.headers.join(', ')}): `
       + `${(miss && miss.message) || 'the shape does not match'}`);
   }
-  const read = entry.table || body;
+  let read = entry.table || probe;
+  let split = whole;
+  const steps = [...made.steps];
+  const cols = entry.counted ? [] : entry.using || body.headers.map((_, c) => c);
+  const keep = body.rows.map((r) => !cols.some((c) => unread(r, c)));
+  if (keep.includes(false) && read.rows.length === keep.length) {
+    const bad = cols.filter((c) => body.rows.some((r) => unread(r, c)));
+    const names = bad.map((c) => `"${body.headers[c]}"`).join(' or ');
+    if (!keep.includes(true)) throw new RecipeError(`Every row has a blank or a word in ${names}, so there is no number to draw.`);
+    const seen = [...new Set(body.rows.flatMap((r) => bad.filter((c) => unread(r, c))
+      .map((c) => (String(r[c] ?? '').trim() ? JSON.stringify(String(r[c]).trim()) : 'blank'))))];
+    read = { ...read, rows: read.rows.filter((_, i) => keep[i]) };
+    split = { ...whole, rows: whole.rows.filter((_, i) => keep[i]) };
+    steps.push(`Left out ${keep.filter((k) => !k).length} of ${keep.length} rows where ${names} is not a number `
+      + `(${seen.slice(0, 3).join(', ')}${seen.length > 3 ? ', …' : ''}), rather than draw them as 0.`);
+  }
   const spec = base ? JSON.parse(JSON.stringify(base)) : newSpec(def);
   // A split is part of the data a recipe decides; one the new recipe does not ask for goes.
   if (base) delete spec.facet;
-  const res = by < 0 ? applyData(def, spec, read) : facetByColumn(def, spec, withSplit(read, whole, by), 0);
+  const res = by < 0 ? applyData(def, spec, read) : facetByColumn(def, spec, withSplit(read, split, by), 0);
   if (!res.ok) throw new RecipeError(`"${def.id}" could not read it: ${res.message}`);
   const h = typeof def.toText === 'function' ? { spec, ...parseTable(def.toText(spec), true) } : null;
   const adjusted = h ? fitToData(def, h, read, { boundsOnly: !!base }).changed : [];
@@ -349,7 +370,7 @@ export function buildChart(table, { chart, title, subtitle, recipe = {} }, base 
   }
   return {
     def, spec,
-    steps: made.steps,
+    steps,
     message: res.message || '',
     reads: entry.using ? entry.using.map((i) => body.headers[i]) : body.headers,
     holds: h ? {
