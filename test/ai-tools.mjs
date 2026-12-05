@@ -260,4 +260,64 @@ const ones = json(call('create_chart', { chart: 'bar-vertical', title: 'S', reci
 assert.match(ones.steps.join(' '), /Every value on the chart is 1, so every mark is the same size/);
 assert.doesNotMatch(tree.steps.join(' '), /Every value on the chart/, 'a tree of single leaves is not warned about');
 
+// The model sorts values into categories; the app applies them to every row and does the counting.
+{
+const skillRows = { headers: ['person', 'skill'], rows: [['Ana', 'JavaScript'], ['Ana', 'SQL'], ['Ben', 'Python'], ['Ben', 'excel'],
+  ['Cy', 'Excel'], ['Cy', 'Leadership'], ['Dee', 'Python'], ['Dee', 'Teamwork'], ['Eve', 'Power BI'], ['Eve', '']] };
+const vals = json(call('list_values', { column: 'skill' }, { table: skillRows }));
+assert.equal(vals.distinct, 8, 'every different value, as written');
+assert.deepEqual(vals.values[0], { value: 'Python', rows: 2 }, 'the most first');
+assert.match(call('list_values', { column: 'skills' }, { table: skillRows }).content, /No column called "skills"/);
+const kinds = [
+  { name: 'Programming', values: ['JavaScript', 'Python'] },
+  { name: 'Data', values: ['SQL', 'Excel', 'Power BI'] },
+  { name: 'Soft skills', values: ['Leadership', 'Teamwork'] },
+];
+const sorted = json(call('create_chart', { chart: 'bar-vertical', title: 'Skills by kind', recipe: {
+  steps: [{ categorize: 'skill', into: 'kind', groups: kinds }, { filter: 'kind', filled: true }, { group: 'kind', agg: 'count' }] } }, { table: skillRows }));
+assert.equal(sorted.holds.rows, 3, 'one bar per kind');
+const perKind = Object.fromEntries(sorted.holds.first.map(([k, n]) => [k, Number(n)]));
+assert.deepEqual(perKind, { Programming: 3, Data: 4, 'Soft skills': 2 }, '"excel" lands in Data by its spelling, and the blank stays out');
+assert.match(sorted.steps.join(' '), /Sort the values of skill into 3 groups in a new column "kind": Programming \(JavaScript, Python\); Data \(SQL, Excel, Power BI\)/,
+  'the timeline shows the whole mapping');
+// Each way a mapping can be wrong is refused with what to fix.
+const refusedStep = (step, table = skillRows) => call('create_chart', { chart: 'bar-vertical', title: 'x', recipe: { steps: [step] } }, { table }).content;
+assert.match(refusedStep({ categorize: 'skill', into: 'kind', groups: kinds.slice(0, 2) }), /2 values of "skill" are in no group: "Leadership", "Teamwork"\. Every value needs a group/);
+assert.match(refusedStep({ categorize: 'skill', into: 'kind', groups: [...kinds, { name: '2024', values: ['Go'] }] }), /"2024" is a number/);
+assert.match(refusedStep({ categorize: 'skill', into: 'kind', groups: [...kinds, { name: 'Other', values: ['python'] }] }), /"python" is in both "Programming" and "Other"/);
+assert.match(refusedStep({ categorize: 'skill', into: 'person', groups: kinds }), /already a column called "person"/);
+assert.match(refusedStep({ categorize: 'skill', into: 'kind', groups: [{ name: 'x'.repeat(41), values: ['SQL'] }] }), /longer than 40 characters/);
+const wide = { headers: ['word'], rows: Array.from({ length: 201 }, (_, i) => [`w${i}`]) };
+assert.match(refusedStep({ categorize: 'word', into: 'kind', groups: [{ name: 'All', values: ['w0'] }] }, wide), /201 different values.*Filter or limit the rows first/);
+// With numbers: cities sorted into regions, and the totals are the file's.
+const citySales = { headers: ['city', 'sales', 'zip'], rows: [['Amman', '120', '11118'], ['Irbid', '80', '21110'], ['Zarqa', '60', '13110'],
+  ['Aqaba', '40', '77110'], ['amman', '30', '11118'], ['Karak', '20', '61110']] };
+const regions = [{ name: 'North', values: ['Irbid'] }, { name: 'Centre', values: ['Amman', 'Zarqa'] }, { name: 'South', values: ['Aqaba', 'Karak'] }];
+const byRegion = json(call('create_chart', { chart: 'bar-vertical', title: 'Sales by region', recipe: {
+  steps: [{ categorize: 'city', into: 'region', groups: regions }, { group: 'region', agg: 'sum', values: ['sales'] }] } }, { table: citySales }));
+const totals = Object.fromEntries(byRegion.holds.first.map(([k, n]) => [k, Number(n)]));
+assert.deepEqual(totals, { Centre: 210, North: 80, South: 60 }, 'each region totals its cities');
+assert.equal(Object.values(totals).reduce((a, b) => a + b, 0), 350, 'and the regions add up to the file');
+const tree = json(call('create_chart', { chart: 'treemap', title: 'Sales', recipe: {
+  steps: [{ categorize: 'city', into: 'region', groups: regions }], columns: ['region', 'city', 'sales'] } }, { table: citySales }));
+assert.equal(tree.holds.rows, 6, 'a treemap of region > city keeps every city, sized by its sales');
+// A measure is put in ranges by a bin step, never sorted value by value; a code named as one is a label.
+assert.match(refusedStep({ categorize: 'sales', into: 'band', groups: [{ name: 'Low', values: ['20', '30', '40', '60'] }, { name: 'High', values: ['80', '120'] }] }, citySales),
+  /"sales" is a measure\. Put it in ranges with \{"bin": "sales"\}/);
+const zips = json(call('create_chart', { chart: 'bar-vertical', title: 'By area', recipe: { steps: [
+  { categorize: 'zip', into: 'area', groups: [{ name: 'Capital', values: ['11118', '13110'] }, { name: 'Elsewhere', values: ['21110', '77110', '61110'] }] },
+  { group: 'area', agg: 'sum', values: ['sales'] }] } }, { table: citySales }));
+assert.equal(zips.holds.rows, 2, 'a zip code is a label, so it can be sorted');
+// Free text: answers sorted into themes, then counted.
+const answers = { headers: ['answer'], rows: [['The app is slow to load'], ['Loading takes forever'], ['Love the new charts'],
+  ['Charts look great'], ['Too expensive for us'], ['Price is high']].map((r) => r) };
+const themes = json(call('create_chart', { chart: 'bar-vertical', title: 'Feedback', recipe: { steps: [
+  { categorize: 'answer', into: 'theme', groups: [
+    { name: 'Speed', values: ['The app is slow to load', 'Loading takes forever'] },
+    { name: 'Charts', values: ['Love the new charts', 'Charts look great'] },
+    { name: 'Price', values: ['Too expensive for us', 'Price is high'] }] },
+  { group: 'theme', agg: 'count' }] } }, { table: answers }));
+assert.deepEqual(themes.holds.first.map((r) => r[1]), ['2', '2', '2'], 'six answers in three themes');
+}
+
 console.log(`AI tools: ${TOOLS.length} tools, the totals are the file's, ${errs.length} mistakes and ${refused.length} edits refused with a reason, a ${prompt.length}-char prompt.`);

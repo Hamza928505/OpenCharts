@@ -61,6 +61,9 @@ export const OPS = [
   { id: 'pivot', label: 'One column per value of…' },
   { id: 'split', label: 'One row per value in a cell…' },
   { id: 'merge', label: 'Merge spellings of one value…' },
+  // A mapping of every value to a category is written by Ask AI, not typed into
+  // the editor: a reader adds a column of categories in the grid instead.
+  { id: 'categorize', label: 'Sort values into categories…', editor: false },
 ];
 
 /**
@@ -377,6 +380,56 @@ function opMerge(table, step) {
   };
 }
 
+/** The most values one categorize step sorts: past it, filter or limit the rows first. */
+export const MAX_CATEGORIZED = 200;
+
+/**
+ * A new column, `into`, right after `col`, naming the category each row's value
+ * is in: `groups` is `[{ name, values }]`. It is how Ask AI sorts skills into
+ * kinds or cities into regions: the model writes only words, and this applies
+ * them to every row, so whatever is counted or totalled afterwards is the
+ * table's own arithmetic. A value matches as written, then by `spellingKey`.
+ *
+ * Every value must be in a group; one that is not is an error naming it, never
+ * a silent "Other". A blank stays blank. The step is checked before it runs by
+ * `toStep` in `recipe.js`; what needs the rows is checked here.
+ */
+function opCategorize(table, step) {
+  const c = step.col | 0;
+  const name = table.headers[c];
+  const exact = new Map();
+  const loose = new Map();
+  for (const g of step.groups || []) {
+    for (const v of g.values || []) {
+      exact.set(String(v).trim(), g.name);
+      loose.set(spellingKey(v), g.name);
+    }
+  }
+  const seen = new Set();
+  for (const r of table.rows) {
+    const v = String(r[c] ?? '').trim();
+    if (v) seen.add(v);
+  }
+  if (seen.size > MAX_CATEGORIZED) {
+    throw new Error(`"${name}" has ${seen.size} different values, more than the ${MAX_CATEGORIZED} one step sorts. Filter or limit the rows first`);
+  }
+  const of = (v) => exact.get(v) ?? loose.get(spellingKey(v));
+  const missing = [...seen].filter((v) => of(v) == null);
+  if (missing.length) {
+    const shown = missing.slice(0, 10).map((v) => JSON.stringify(v)).join(', ');
+    throw new Error(`${missing.length === 1 ? 'A value' : `${missing.length} values`} of "${name}" ${missing.length === 1 ? 'is' : 'are'} in no group: `
+      + `${shown}${missing.length > 10 ? `, and ${missing.length - 10} more` : ''}. Every value needs a group`);
+  }
+  const at = c + 1;
+  return {
+    headers: [...table.headers.slice(0, at), step.into, ...table.headers.slice(at)],
+    rows: table.rows.map((r) => {
+      const v = String(r[c] ?? '').trim();
+      return [...r.slice(0, at), v ? of(v) : '', ...r.slice(at)];
+    }),
+  };
+}
+
 /** What can sit between the values in a cell, as the editor offers them. */
 export const SEPARATORS = [
   { id: ';', label: 'a semicolon ;' },
@@ -387,11 +440,11 @@ export const SEPARATORS = [
 
 const RUNNERS = {
   filter: opFilter, group: opGroup, sort: opSort, limit: opLimit, bin: opBin, transpose: opTranspose, pivot: opPivot,
-  split: opSplit, merge: opMerge,
+  split: opSplit, merge: opMerge, categorize: opCategorize,
 };
 
 /** The steps Arquero has no equivalent for; a pipeline holding one runs natively. */
-const NATIVE_ONLY = new Set(['bin', 'transpose', 'pivot', 'split', 'merge']);
+const NATIVE_ONLY = new Set(['bin', 'transpose', 'pivot', 'split', 'merge', 'categorize']);
 
 /**
  * Run every step in order.
@@ -597,6 +650,13 @@ export function describeStep(step, headers) {
       return `One row for each value in ${name(step.col)}, split at "${step.sep || ';'}" — a total of another column then counts a row once per value`;
     case 'merge':
       return `One spelling for each value of ${name(step.col)} written with different capitals or spaces, the one most rows use`;
+    case 'categorize': {
+      // The whole mapping, because it is the one part of a chart the model
+      // decided rather than the table: the reader has to be able to check it.
+      const groups = step.groups || [];
+      return `Sort the values of ${name(step.col)} into ${groups.length} group${groups.length === 1 ? '' : 's'} in a new column "${step.into}": `
+        + groups.map((g) => `${g.name} (${(g.values || []).join(', ')})`).join('; ');
+    }
     default: return 'Unknown step';
   }
 }
