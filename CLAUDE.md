@@ -2591,15 +2591,31 @@ logs that as a console error the main page's check would rightly refuse.
 `AiPanel.js` is the conversation in the AI column; `ai-tools.js` is what the
 model can do; `ai-prompt.js` is what it is told; `ai-timeline.js` shows what it
 did. The rule the removed AI work (`86e4e8d`) kept is kept here: **numbers never
-come from the model.** Three tools make a chart — `table_overview`, `read_rows`,
-`create_chart` — and the last takes a chart id and a recipe of column names.
-Five more change one (see "Changing a chart by ID" below).
+come from the model.** Four tools make a chart — `table_overview`, `read_rows`,
+`list_values`, `create_chart` — and the last takes a chart id and a recipe of
+column names. Five more change one (see "Changing a chart by ID" below).
 `buildChart` runs the recipe with `recipe.js`, reads the result with the
 chart's own `applyData` (or `facetByColumn`), takes the example's dress off with
 `fit.js` and writes the title into the caption: the path the choose-chart skill
 takes, so a recipe means one thing in a terminal and in the studio. A total on
 the chart is the total in the file whatever the model's reply says, and the
 suite checks exactly that.
+
+**The model may write words, never numbers.** A table of skills or free-text
+answers can only be counted, and counted as it is every value is its own bar.
+So the model can sort a column's values into categories: `list_values` hands it
+every distinct value with its row count, 200 a call, and a `categorize` step
+(`{"categorize": "skill", "into": "kind", "groups": [{"name", "values"}]}`)
+writes the group's name into a new column on every row. The counting and
+summing after it are `transform.js`'s, so cities sorted into regions total to
+the file. The step is refused, naming what to fix, when a value is in no group
+or in two, when a name reads as a number or runs past 40 characters, past
+`MAX_CATEGORIZED` (200) values, and on a measure, which `bin` puts in ranges
+the same for every row; a code named as one (`zip`) is a label and is allowed.
+Groups rather than a value-to-name object because Gemini refuses an object
+schema without declared properties. The timeline prints the whole mapping, and
+the Shape tab does not offer the step (`editor: false`): a person can type the
+column in the grid.
 
 Seven rules, each checked:
 
@@ -2616,7 +2632,7 @@ Seven rules, each checked:
   none, so a recipe step lists every key `transform.js` knows rather than
   `{ type: 'object' }`; the Node test walks them.
 - **Small enough for a free plan.** Groq's free tier allows 8,000 tokens a
-  minute. The prompt is rules only (about 2,700 characters, step syntax
+  minute. The prompt is rules only (about 3,200 characters, step syntax
   generated from `OPS`/`TESTS`/`AGGREGATES` with a form per op that the test
   holds), and `table_overview` sends the readable charts as ids by category,
   six suggestions, the views' recipes and at most 40 rows in 4,000 characters.
@@ -3214,7 +3230,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **1060 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1063 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above

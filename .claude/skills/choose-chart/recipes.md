@@ -31,6 +31,11 @@ A recipe is one JSON object, or a file holding one. Every key is optional except
   - `{"merge": "skill"}`: one spelling for values that differ only in capitals
     or spaces (`Python`, `python`, `PYTHON`), the one most rows use. Put it
     before a group or a count, or each spelling is a group of its own.
+  - `{"categorize": "city", "into": "region", "groups": [{"name": "North",
+    "values": ["Irbid"]}, ...]}`: a new column after `city` holding the name
+    of the group each value is in. Every value must be in exactly one group,
+    and a measure is refused (bin it). Then group or count by `region`; the
+    totals are still the file's. Tell the user the categories are yours.
   - `{"bin": "age", "bins": 10}`, `{"sort": "year", "dir": "desc"}`,
     `{"limit": 10}`, `{"transpose": true}`.
   - `{"pivot": "source", "rows": "year", "value": "mean"}`: one column per

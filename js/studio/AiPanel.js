@@ -34,7 +34,7 @@ import { saveChart, getSaved, listSaved, newChartId } from './shelf.js';
 export const MAX_TURNS = 8;
 const LINK = /\bhttps?:\/\/[^\s<>"'`]+/i;
 const ORB_OF = {
-  table_overview: 'searching', read_rows: 'searching', list_my_charts: 'searching', get_chart: 'searching',
+  table_overview: 'searching', read_rows: 'searching', list_values: 'searching', list_my_charts: 'searching', get_chart: 'searching',
   create_chart: 'working', open_chart: 'working', update_chart: 'working', reshape_chart: 'working',
 };
 
@@ -74,6 +74,13 @@ function describe(call, result) {
         detail: [],
       };
     }
+    case 'list_values':
+      return {
+        doing: `Listing the values of ${i.column}`,
+        failed: `Could not list the values of ${i.column}`,
+        done: out.values ? `Listed ${plural(out.values.length, 'value')} of ${out.column}${out.distinct > out.values.length ? ` (${out.distinct} in all)` : ''}` : 'Listed the values',
+        detail: [],
+      };
     case 'create_chart': {
       const h = out.holds;
       return {

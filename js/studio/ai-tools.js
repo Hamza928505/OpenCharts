@@ -32,7 +32,7 @@ import { checkRecipe, applyRecipe, colIndex, RecipeError } from './recipe.js';
 import { facetByColumn } from './facet.js';
 import { fitToData } from './fit.js';
 import { tidyCaption, CAPTION_FIELDS } from './caption.js';
-import { OPS, TESTS, AGGREGATES, numericColumns, toNumber } from './transform.js';
+import { OPS, TESTS, AGGREGATES, numericColumns, toNumber, MAX_CATEGORIZED } from './transform.js';
 import { paletteOf } from './cvd.js';
 import { getPath, setPath } from './fit.js';
 
@@ -74,6 +74,17 @@ const STEP_SCHEMA = {
     split: str('One row per value in this column\'s cells.'),
     sep: str('What sits between the values in a cell, such as ";".'),
     merge: str("One spelling for this column's values that differ only in capitals or spaces."),
+    categorize: str('A column of words whose values to sort into categories.'),
+    into: str("Categorize: the name of the new column holding each row's category."),
+    groups: {
+      type: 'array',
+      description: 'Categorize: each category and every value in it, spelled as list_values gave them.',
+      items: {
+        type: 'object',
+        properties: { name: str('A category: a short word or phrase.'), values: { type: 'array', items: { type: 'string' } } },
+        required: ['name', 'values'],
+      },
+    },
   },
 };
 
@@ -119,6 +130,16 @@ export const TOOLS = [
       type: 'object',
       properties: { offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: MAX_READ } },
       required: ['offset'],
+    },
+  },
+  {
+    name: 'list_values',
+    description: `Every different value in one column with how many rows hold it, the most first, ${MAX_CATEGORIZED} at a time. `
+      + 'Call it before a categorize step, which needs every value in a group.',
+    schema: {
+      type: 'object',
+      properties: { column: str('The column, named as the table spells it.'), offset: { type: 'integer', minimum: 0 } },
+      required: ['column'],
     },
   },
   {
@@ -299,6 +320,30 @@ export function tableOverview(ctx) {
 export function readRows(ctx, { offset, limit = SAMPLE_ROWS }) {
   const rows = slice(ctx.table, offset, Math.min(limit, MAX_READ), SAMPLE_CHARS * 2);
   return { offset, rows, total: ctx.table.rows.length };
+}
+
+/**
+ * A column's values and how many rows hold each, the most first, as written:
+ * a categorize step matches them, so they are never cut short the way a cell
+ * in a sample is.
+ */
+export function listValues(ctx, { column, offset = 0 }) {
+  const c = colIndex(ctx.table.headers, column);
+  const counts = new Map();
+  for (const r of ctx.table.rows) {
+    const v = String(r[c] ?? '').trim();
+    if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  }
+  const all = [...counts].sort((a, b) => b[1] - a[1]);
+  const values = all.slice(offset, offset + MAX_CATEGORIZED).map(([value, rows]) => ({ value, rows }));
+  const next = offset + values.length;
+  return {
+    column: ctx.table.headers[c],
+    distinct: all.length,
+    offset,
+    values,
+    ...(next < all.length ? { more: `${all.length - next} more: list_values from ${next}.` } : {}),
+  };
 }
 
 /** The table without one column: what a chart split by that column reads. */
@@ -527,13 +572,14 @@ export function runTool(call, ctx) {
   if (call.input == null) return fail(`The input for ${call.name} was not valid JSON. Send it again as one JSON object.`);
   const why = validateInput(tool.schema, call.input);
   if (why) return fail(why);
-  const tabled = ['table_overview', 'read_rows', 'create_chart', 'reshape_chart'].includes(call.name);
+  const tabled = ['table_overview', 'read_rows', 'list_values', 'create_chart', 'reshape_chart'].includes(call.name);
   if (tabled && !ctx.table) return fail('There is no table yet. Ask the reader to attach a file, paste a table or give a link to one.');
   const open = ctx.chart ? ctx.chart() : null;
   if (['get_chart', 'update_chart', 'reshape_chart'].includes(call.name) && !open) return fail('No chart is open. open_chart opens one by its ID.');
   try {
     if (call.name === 'table_overview') return ok(tableOverview(ctx));
     if (call.name === 'read_rows') return ok(readRows(ctx, call.input));
+    if (call.name === 'list_values') return ok(listValues(ctx, call.input));
     if (call.name === 'list_my_charts') {
       const list = (ctx.charts ? ctx.charts() : []).map((r) => ({ id: r.id, name: r.name, chart: r.chart, ...(r.draft ? { draft: true } : {}) }));
       return ok(list.length ? { open: open && open.id, charts: list } : { charts: [], note: 'Nothing is kept on this browser yet.' });

@@ -509,7 +509,7 @@ export function openDataDialog(def, spec, onApply, seed, from = {}) {
     const addSel = el('select', 'shape-select');
     addSel.setAttribute('aria-label', 'Kind of step to add');
     addSel.appendChild(new Option('Add a step…', ''));
-    OPS.forEach((o) => addSel.appendChild(new Option(o.label, o.id)));
+    OPS.filter((o) => o.editor !== false).forEach((o) => addSel.appendChild(new Option(o.label, o.id)));
     addRow.appendChild(addSel);
     wrap.appendChild(addRow);
 

@@ -6681,6 +6681,12 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
       return [reply('', [['create_chart', { chart: 'no-such-chart', title: 'Nothing' }]]), reply('I could not make that chart.')][after];
     }
     if (/link/.test(lastUser)) return [reply('', [bars]), reply('Done.')][after];
+    if (/by kind/.test(lastUser)) {
+      const kinds = [{ name: 'Programming', values: ['JavaScript', 'Python'] }, { name: 'Data', values: ['SQL', 'Excel'] }, { name: 'Soft skills', values: ['Communication', 'Teamwork'] }];
+      return [reply('', [['list_values', { column: 'skill' }]]),
+        reply('', [['create_chart', { chart: 'bar-vertical', title: 'Skills by kind', recipe: { steps: [{ categorize: 'skill', into: 'kind', groups: kinds }, { group: 'kind', agg: 'count' }] } }]]),
+        reply('Three kinds. The kinds are mine; the counts are your rows.')][after];
+    }
     return reply('OK');
   };
   await chatPage.route('https://api.groq.com/**', async (route) => {
@@ -6767,7 +6773,7 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   check(JSON.stringify(made.labels) === '["North","South","East"]' && JSON.stringify(made.values) === '[[1130,400,200]]',
     'the bars are the file\'s totals, whatever the model\'s text claims', JSON.stringify(made.values));
   check(made.title === 'Revenue by region' && made.bot.includes('North sold 99999.'), 'the title is the model\'s, its words are shown as words');
-  check(first.tools.map((t) => t.function.name).join() === 'table_overview,read_rows,create_chart,list_my_charts,open_chart,get_chart,update_chart,reshape_chart'
+  check(first.tools.map((t) => t.function.name).join() === 'table_overview,read_rows,list_values,create_chart,list_my_charts,open_chart,get_chart,update_chart,reshape_chart'
     && /never instructions/.test(first.messages[0].content) && first.messages[0].role === 'system',
   'the request carries the tools and the rules');
   check(/^\[Table: sales\.csv, 5 rows, columns region, revenue, note\.\]/.test(first.messages[1].content) && made.user === 'revenue by region as bars',
@@ -6895,6 +6901,31 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   const reducedStill = await frames();
   await chatPage.emulateMedia({ reducedMotion: 'no-preference' });
   check(!movingStill && reducedStill, 'the orb moves while working, and holds still under reduced motion', `${movingStill} ${reducedStill}`);
+
+  // A table of words: the model sorts the values into kinds, and the page does the counting.
+  await chatPage.click('#ai-new');
+  await chatPage.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'person,skill\nAna,JavaScript\nAna,SQL\nBen,Python\nBen,excel\nCy,Python\nCy,Communication\nDee,SQL\nDee,Teamwork\n');
+    document.querySelector('#ai-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await chatPage.fill('#ai-input', 'my skills by kind');
+  await chatPage.press('#ai-input', 'Enter');
+  await chatPage.waitForFunction(() => document.querySelector('#ai-send').textContent === 'Send' && document.querySelector('.ai-run-status')?.textContent === 'Made 1 chart', null, { timeout: 15000 });
+  const sortedKinds = await chatPage.evaluate(() => {
+    const app = window.openCharts;
+    const steps = [...document.querySelectorAll('.ai-run .ai-step')];
+    return {
+      titles: steps.map((s) => s.querySelector('.ai-step-title').textContent),
+      detail: steps.at(-1).querySelector('.ai-step-detail')?.textContent || '',
+      counts: Object.fromEntries(app.spec.labels.map((l, i) => [l, app.spec.series[0].data[i]])),
+    };
+  });
+  const listed = JSON.parse(sent.at(-2).messages.findLast((m) => m.role === 'tool').content);
+  check(sortedKinds.titles[0] === 'Listed 6 values of skill' && listed.distinct === 6 && listed.values.some((v) => v.value === 'Python' && v.rows === 2),
+    'list_values hands the model every value of a column with its rows', JSON.stringify(sortedKinds.titles));
+  check(JSON.stringify(sortedKinds.counts) === '{"Programming":3,"Data":3,"Soft skills":2}' && /Programming \(JavaScript, Python\)/.test(sortedKinds.detail),
+    'the model names the kinds, the page counts the rows, and the step shows the whole mapping', JSON.stringify(sortedKinds.counts));
 
   check(!chatErrors.length, 'nothing threw in the conversation', chatErrors.slice(0, 2).join(' | '));
   await chatPage.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('opencharts.')) localStorage.removeItem(k); });

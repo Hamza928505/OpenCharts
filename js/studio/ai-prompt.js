@@ -22,6 +22,7 @@ export const STEP_FORMS = {
   pivot: '{"pivot": "<column>", "rows": "<column>", "value": "<column>"}  one column per value; refuses two rows in one cell unless "agg" is given',
   split: '{"split": "<column>", "sep": ";"}  one row per value in a cell',
   merge: '{"merge": "<column>"}  one spelling for values that differ only in capitals or spaces',
+  categorize: '{"categorize": "<column>", "into": "<new column>", "groups": [{"name": "<category>", "values": ["<value>"]}]}  every value in exactly one group',
 };
 
 /**
@@ -40,6 +41,7 @@ export function systemPrompt(at = {}) {
     '- Call create_chart with the chart id, a title, and a recipe naming columns exactly as the table spells them.',
     '- If create_chart returns an error, read it, fix the recipe and try again. Twice at most, then tell the reader what stopped you.',
     '- Make one chart unless the reader asks for more.',
+    '- Words can only be counted. If a column has too many different values to count usefully, call list_values, sort every value into a few categories with a categorize step, then count or total by the new column. Never categorize numbers: bin them. Say the categories are yours.',
     '',
     'To change a chart that exists:',
     '- If it is not the open one, open_chart with its ID first. list_my_charts finds an ID from a name.',

@@ -13,8 +13,9 @@
  *
  * Nothing here reads a file or prints. A bad recipe throws `RecipeError`.
  */
-import { expectedFormat } from './dataio.js';
-import { runSteps, describeStep, OPS, TESTS, AGGREGATES } from './transform.js';
+import { expectedFormat, looksNumeric } from './dataio.js';
+import { runSteps, describeStep, OPS, TESTS, AGGREGATES, spellingKey, MAX_CATEGORIZED } from './transform.js';
+import { profileTable } from './profile.js';
 import { CHARTS, getChart } from './registry.js';
 
 export const RECIPE_KEYS = ['chart', 'skip', 'header', 'swap', 'columns', 'steps', 'roles', 'facet'];
@@ -85,7 +86,51 @@ export function toStep(raw, headers, n) {
       if (typeof raw.sep !== 'string' || raw.sep === '') bad(`Step ${n}: "sep" is what sits between the values in a cell, such as ";" or "|".`);
       return { op, col: col(raw.split), sep: raw.sep };
     case 'merge': return { op, col: col(raw.merge) };
+    case 'categorize': return categorizeStep(raw, headers, n, col(raw.categorize));
     default: return { op };
+  }
+}
+
+/**
+ * A categorize step, checked as far as it can be without the rows: a new
+ * column's name, short word-named groups, and each value in one group.
+ */
+function categorizeStep(raw, headers, n, c) {
+  const into = String(raw.into ?? '').trim();
+  if (!into) bad(`Step ${n}: "into" names the new column, such as "category".`);
+  if (headers.includes(into)) bad(`Step ${n}: there is already a column called "${into}". Name the new one something else.`);
+  if (!Array.isArray(raw.groups) || !raw.groups.length) bad(`Step ${n}: "groups" is a list of {"name", "values"}, one per category.`);
+  const owner = new Map();
+  let total = 0;
+  const groups = raw.groups.map((g, i) => {
+    const name = String((g && g.name) ?? '').trim();
+    if (!name) bad(`Step ${n}: group ${i + 1} needs a "name".`);
+    if (name.length > 40) bad(`Step ${n}: "${name.slice(0, 40)}…" is longer than 40 characters. A category is a short name.`);
+    if (looksNumeric(name)) bad(`Step ${n}: "${name}" is a number. A category is a word; every number on a chart comes from the table.`);
+    const values = (Array.isArray(g.values) ? g.values : []).map((v) => String(v ?? '').trim()).filter(Boolean);
+    if (!values.length) bad(`Step ${n}: the group "${name}" has no values.`);
+    for (const v of values) {
+      const k = spellingKey(v);
+      if (owner.has(k) && owner.get(k) !== name) bad(`Step ${n}: "${v}" is in both "${owner.get(k)}" and "${name}". Put each value in one group.`);
+      owner.set(k, name);
+    }
+    total += values.length;
+    return { name, values };
+  });
+  if (total > MAX_CATEGORIZED) bad(`Step ${n}: ${total} values is more than the ${MAX_CATEGORIZED} one step sorts. Filter or limit the rows first.`);
+  return { op: 'categorize', col: c, into, groups };
+}
+
+/**
+ * A measure is put in ranges the app sets, the same for every row (`bin`), never
+ * sorted into categories value by value: a model labelling 519 "Low" and 520
+ * "High" one at a time is neither consistent nor checkable. A code named as one
+ * (`zip`, `product_code`) is a label, and the profiler's role says which.
+ */
+function refuseMeasure(table, c, n) {
+  const col = profileTable(table).columns.find((x) => x.index === c);
+  if (col && col.role === 'measure') {
+    bad(`Step ${n}: "${col.name}" is a measure. Put it in ranges with {"bin": "${col.name}"} instead; categories are for words and codes.`);
   }
 }
 
@@ -122,6 +167,7 @@ export function applyRecipe(table, recipe, chartId = null) {
   // the columns a later sort names.
   (recipe.steps || []).forEach((raw, i) => {
     const step = toStep(raw, table.headers, i + 1);
+    if (step.op === 'categorize') refuseMeasure(table, step.col, i + 1);
     const run = runSteps(table, [step]);
     if (run.errors.length) {
       bad(`Step ${i + 1} (${step.op}) did not run: ${run.errors[0].replace(/^Step 1 \(\w+\) failed: /, '')}.`
