@@ -12,7 +12,7 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const INLINE_WIDTH = 74;
 
 /** Escape a string for single-quoted JS source. */
-function quote(str) {
+export function quote(str) {
   const body = String(str)
     .replace(/\\/g, '\\\\')
     .replace(/'/g, "\\'")
