@@ -168,6 +168,10 @@ assert.ok(!JSON.stringify(listed).includes('spec'), 'no spec is sent with the li
 assert.match(json(call('list_my_charts', {}, { charts: () => [] })).note, /Nothing is kept/);
 assert.match(call('open_chart', { id: 'zz' }, { open: () => ({ ok: false, message: 'No chart has the ID "zz".' }) }).content, /No chart has the ID "zz"/);
 assert.equal(json(call('open_chart', { id: 'k1' }, { open: (id) => ({ ok: true, id }) })).id, 'k1');
+// The open chart is opened as it is, kept or not: the prompt gives the model its ID before anything is saved.
+const already = json(call('open_chart', { id: 'abc-1' }, { chart: () => opened, open: () => ({ ok: false, message: 'No chart has the ID "abc-1".' }) }));
+assert.equal(already.id, 'abc-1');
+assert.match(already.note, /already open/);
 assert.match(call('get_chart', {}, { chart: () => null }).content, /No chart is open/);
 assert.match(call('reshape_chart', { recipe: {} }, { chart: () => opened, table: null }).content, /no table yet/);
 

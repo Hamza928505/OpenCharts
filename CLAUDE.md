@@ -2657,7 +2657,9 @@ measures it has to put it where it can be seen.
 "Update chart mx9l9fqw-2: log scale, title it Q3" is `open_chart` (the
 `?saved=` door, through `_openMade`), `get_chart`, then `update_chart` or
 `reshape_chart`. `list_my_charts` finds an ID from a name, and the prompt names
-the open chart's ID, so "this chart" needs no lookup. Opening another chart
+the open chart's ID, so "this chart" needs no lookup. That ID exists before
+the first edit keeps the chart in My charts, so `open_chart` on it answers
+that it is already open rather than looking it up there. Opening another chart
 mid-request also changes the table when nothing is attached, since the table
 is then the open chart's, and the model is told which.
 
