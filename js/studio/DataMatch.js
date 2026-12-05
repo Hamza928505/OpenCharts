@@ -122,6 +122,7 @@ function classifyColumns(table) {
   const numIds = [];
   const dates = [];
   const categorical = [];
+  const repeats = [];
   const sample = table.rows.slice(0, SAMPLE_ROWS);
   const nodeCeiling = Math.min(MAX_NODES, Math.max(2, Math.floor(sample.length / 2)));
 
@@ -162,7 +163,12 @@ function classifyColumns(table) {
         if (id) numIds.push(c);
       }
     }
-    if (wordy / seen >= 0.9 && distinct.size <= nodeCeiling) categorical.push(c);
+    // A value that comes up twice is a category whatever the table's size: the
+    // ceiling is there to keep out an id, and an id never repeats.
+    if (distinct.size < seen) repeats.push(c);
+    if (wordy / seen >= 0.9 && (distinct.size <= nodeCeiling || (distinct.size < seen && distinct.size <= MAX_NODES))) {
+      categorical.push(c);
+    }
   });
   const nonIdWords = allWords.filter((c) => !wordIds.includes(c));
   const nonIdNumbers = allNumbers.filter((c) => !numIds.includes(c));
@@ -174,7 +180,7 @@ function classifyColumns(table) {
     ...(dropWordIds ? wordIds : []),
     ...(dropNumIds ? numIds : []),
   ];
-  return { words, numbers, rowIds, dates, categorical: categorical.filter((c) => !rowIds.includes(c)) };
+  return { words, numbers, rowIds, dates, repeats, categorical: categorical.filter((c) => !rowIds.includes(c)) };
 }
 
 /* ── A table with no numbers in it ───────────────────────────────────────────
@@ -196,14 +202,14 @@ export const canCount = (def) => def.id !== 'doughnut-gauge'
   && (COUNT_CATEGORIES.has(def.category) || COUNT_CHARTS.has(def.id));
 
 /**
- * The column to count rows by: the first that names a category, then the first
- * of any words. Dates and identifiers are left to last, since one per row is
- * not a group. -1 where the table has no word column.
+ * The column to count rows by: the first category whose values repeat, then any
+ * category, then the first of any words. Dates and identifiers are left to last,
+ * since one per row is not a group. -1 where the table has no word column.
  */
-export function countColumn(table) {
-  const cls = classifyColumns(table);
+export function countColumn(table, cls = classifyColumns(table)) {
   const pickable = (c) => !cls.dates.includes(c) && !cls.rowIds.includes(c);
-  const pick = cls.categorical.find(pickable) ?? cls.words.find(pickable) ?? cls.words[0];
+  const pick = cls.categorical.find((c) => pickable(c) && cls.repeats.includes(c))
+    ?? cls.categorical.find(pickable) ?? cls.words.find(pickable) ?? cls.words[0];
   return pick ?? -1;
 }
 
@@ -213,6 +219,50 @@ export function countRows(table, column) {
     .sort((a, b) => b.count - a.count)
     .map((g) => [g.key || '(blank)', String(g.count)]);
   return { headers: [table.headers[column], 'Rows'], rows, hadHeader: true, skipped: 0 };
+}
+
+/**
+ * One row per path through these columns, broadest first, with how many rows
+ * take it last: the table a tree reads, one level per column. Counting one
+ * column instead would leave the tree a level of itself, and lose the rest.
+ */
+export function countPaths(table, columns) {
+  const counts = new Map();
+  for (const r of table.rows) {
+    const key = JSON.stringify(columns.map((c) => String(r[c] ?? '').trim() || '(blank)'));
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const rows = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => [...JSON.parse(k), String(n)]);
+  return { headers: [...columns.map((c) => table.headers[c]), 'Rows'], rows, hadHeader: true, skipped: 0 };
+}
+
+/** What a table of words can be counted by: one column, and a path for a tree. */
+function countings(table, cls) {
+  if (cls.numbers.length || !table.rows.length) return null;
+  const col = countColumn(table, cls);
+  const flat = col >= 0 ? { using: [col], name: table.headers[col], table: countRows(table, col) } : null;
+  const distinct = (c) => new Set(table.rows.map((r) => String(r[c] ?? '').trim())).size;
+  const levels = cls.words.filter((c) => !cls.dates.includes(c) && !cls.rowIds.includes(c))
+    .map((c) => [c, distinct(c)]).sort((a, b) => a[1] - b[1]).map(([c]) => c);
+  const tree = levels.length > 1
+    ? { using: levels, name: levels.map((c) => table.headers[c]).join(' > '), table: countPaths(table, levels) }
+    : flat;
+  return { flat, tree };
+}
+
+/**
+ * What this chart counts in a table with no numbers — `{ using, name, table }` —
+ * or null. A tree counts the paths through every word column; anything else
+ * counts one column. Where every count is 1 and nothing nests, every mark would
+ * be the same size and the chart would compare nothing, so nothing is offered.
+ */
+export function countFor(def, table, counts = countings(table, classifyColumns(table))) {
+  if (!counts) return null;
+  const c = expectedFormat(def).shape === 'tree' ? counts.tree : counts.flat;
+  if (!c) return null;
+  const ones = c.table.rows.every((r) => r[r.length - 1] === '1');
+  const nests = new Set(c.table.rows.map((r) => r[0])).size < c.table.rows.length;
+  return ones && !nests ? null : c;
 }
 
 /** The table narrowed to these columns, in this order. */
@@ -345,8 +395,7 @@ export function rankCharts(table) {
   const notUsing = (using) => table.headers.filter((_, c) => !using.includes(c));
 
   // Nothing here to measure, so the question is how often each value comes up.
-  const countCol = cls.numbers.length || !table.rows.length ? -1 : countColumn(table);
-  const counted = countCol >= 0 ? countRows(table, countCol) : null;
+  const counts = countings(table, cls);
 
   for (const def of CHARTS) {
     if (!def.data) continue;
@@ -367,6 +416,7 @@ export function rankCharts(table) {
         : 'This chart needs category names in its stage columns, not numbers or unique IDs.';
     }
     let slice;
+    let count;
     const getSlice = () => (slice === undefined ? (slice = projectFor(def, table, cls)) : slice);
     const dropDate = expected.shape === 'observations' && cls.dates.some((c) => c < expected.reads);
     const dropRowId = (cls.rowIds.some((c) => c < expected.reads) || dropDate)
@@ -383,13 +433,18 @@ export function rankCharts(table) {
     if (getSlice() && !refusedBy(def, getSlice().table)) {
       const { message, using, table: sub } = getSlice();
       partial.push({ ...entry, message, using, table: sub, unused: notUsing(using) });
-    } else if (counted && canCount(def) && checkTableShape(def, counted).ok && !refusedBy(def, counted)) {
-      const name = table.headers[countCol];
+    } else if (canCount(def) && (count = countFor(def, table, counts))
+      && checkTableShape(def, count.table).ok && !refusedBy(def, count.table)) {
       partial.push({
-        ...entry, message: `Counts rows per ${name}.`, using: [countCol], table: counted,
-        counted: name, unused: notUsing([countCol]),
+        ...entry, message: `Counts rows per ${count.name}.`, using: count.using, table: count.table,
+        counted: count.name, unused: notUsing(count.using),
       });
     } else {
+      const could = counts && canCount(def) && (expected.shape === 'tree' ? counts.tree : counts.flat);
+      if (could && !count) {
+        entry.message = `Each value of "${could.name}" comes up once, `
+          + 'so a count of rows would draw every mark the same size.';
+      }
       misses.push(entry);
     }
   }

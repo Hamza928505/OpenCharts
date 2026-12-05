@@ -48,6 +48,15 @@ const PREVIEW_HEIGHT = 132;
  */
 const oneLine = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
+/**
+ * The column most of the charts count by. A tree counts a path through several
+ * ("City > Name") and sorts first for reading every column, so it is asked last.
+ */
+const countedName = (ranked) => {
+  const e = ranked.partial.find((x) => x.counted && x.using.length === 1) || ranked.partial.find((x) => x.counted);
+  return e ? e.counted : null;
+};
+
 export class GalleryApp {
   constructor() {
     this.grid = document.querySelector('#grid');
@@ -257,9 +266,9 @@ export class GalleryApp {
       this._renderReading(read, table, ranked, profile);
       this._disposeAnalysis = mountDataAnalysis(bar.querySelector('#match-analysis'), table, profile);
       const total = this.fit.size;
-      const counting = ranked.partial.find((e) => e.counted);
+      const counting = countedName(ranked);
       setStatus(counting
-        ? `No column holds numbers, so ${total} charts can count rows per ${counting.counted}. Untick columns to count another.`
+        ? `No column holds numbers, so ${total} charts can count rows per ${counting}. Untick columns to count another.`
         : `${total} of ${CHART_COUNT} charts can read this.`, total ? 'ok' : 'bad');
       this.render();
     };
@@ -592,9 +601,9 @@ export class GalleryApp {
     if (!all.length) {
       advice = 'Nothing here reads a table this shape. Check the delimiter, or whether the '
         + 'first row is a header.';
-    } else if (ranked.partial.some((e) => e.counted)) {
+    } else if (countedName(ranked)) {
       advice = `No column here holds numbers, so these charts count the rows per <b>`
-        + `${escapeHtml(oneLine(ranked.partial.find((e) => e.counted).counted))}</b>. A value that `
+        + `${escapeHtml(oneLine(countedName(ranked)))}</b>. A value that `
         + 'repeats is counted once per row.';
     } else if (!ranked.partial.length) {
       advice = 'Open any of them below and your table is already in it.';

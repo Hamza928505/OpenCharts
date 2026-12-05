@@ -792,7 +792,11 @@ make a promise the fit path is no longer allowed to.
   of measurements with a placeholder in 8% of its cells passes "holds words"
   and is a number in disguise, and an id distinct in every row passes it too
   and draws one ribbon per row. `wordShare` and a distinct-value ceiling are
-  what tell them apart.
+  what tell them apart. The ceiling is half the rows, which in a short table
+  turned away a list of ten people and the six skills they hold as "unique
+  IDs". So a column whose values repeat is a category up to `MAX_NODES`
+  whatever the table's length: the ceiling is there to keep out an id, and an
+  id never repeats.
 - **The node shapes take their width from the data.** For `links`,
   `dimensions` and `tree` every column but the last is a stage, so the width
   follows from how many categorical columns exist — not from how wide the
@@ -845,6 +849,21 @@ alone offered 65 charts, and a category has no order for a line to run along, is
 not a day for a calendar, and clamped to 100 on a gauge reads as a full dial. In
 the editor and on a sidebar upload the count is an action written to the grid, not
 a silent fallback, so the numbers are looked at before they are used.
+
+`countFor(def, table)` is the one answer to "what does this chart count", for the
+matcher, the sidebar upload, the editor and Ask AI alike, and it holds three rules:
+
+- **A tree counts paths, not a column.** `category, skill` counted by `category`
+  gave a treemap of "Programming > Programming" and lost every skill. A tree gets
+  `countPaths` over every word column but dates and ids, broadest first, so each
+  skill is a leaf of 1 under its category.
+- **The column counted is one whose values repeat**, where there is one.
+- **A count where every value is 1 is not offered**, unless it nests. Bars of one
+  height compare nothing; a treemap of single leaves under their categories still
+  shows what holds what. The miss says why ("Each value of "skill" comes up once"),
+  rather than the shape message, which would blame the column count. A count Ask AI
+  is asked for by recipe still draws, and `buildChart` adds a step saying every
+  value on it is the same.
 
 **A repeated label is either added or kept, and either way it is said.** Ten
 charts key by label (`tree`, `regions` and `calendar-heatmap`, flagged
@@ -3187,7 +3206,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **1056 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1060 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above

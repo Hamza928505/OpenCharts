@@ -15,7 +15,7 @@ import {
   wordColumns, repeatsDrawnApart, combineRepeats,
 } from './dataio.js';
 import { chooseDataFile } from './fileimport.js';
-import { rankCharts, requestMatch, canCount, countColumn, countRows } from './DataMatch.js';
+import { rankCharts, requestMatch, canCount, countFor } from './DataMatch.js';
 import { ask } from './confirm.js';
 import { toast } from './toast.js';
 import { openDataDialog } from './DataDialog.js';
@@ -835,8 +835,8 @@ function widgetData(ctrl, spec, notify, def) {
 
       // A file of words has nothing to measure and something to count, which
       // the editor opens on so the reader sees the counts and can undo them.
-      const countAt = !turnedFit.ok && canCount(def) && wordColumns(def, table).length ? countColumn(table) : -1;
-      const countName = countAt >= 0 ? table.headers[countAt] : null;
+      const count = !turnedFit.ok && canCount(def) && wordColumns(def, table).length ? countFor(def, table) : null;
+      const countName = count ? count.name : null;
 
       const choice = await ask({
         title: `${res.name} does not match this chart`,
@@ -872,7 +872,7 @@ function widgetData(ctrl, spec, notify, def) {
       // label column, which the header guess gets wrong whenever those are
       // years, and this is the one caller that knows.
       if (choice) {
-        const seed = turnedFit.ok ? turned : (countName ? countRows(table, countAt) : res.text);
+        const seed = turnedFit.ok ? turned : (count ? count.table : res.text);
         openDataDialog(def, spec, afterApply, seed, { file: res, source: countName ? table : null });
       }
       return;
