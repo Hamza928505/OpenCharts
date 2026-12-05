@@ -703,7 +703,7 @@ recipe reference and `reading-the-output.md` is what to do about each warning.
 
 ### Layout, not content
 
-`layout.js` notices three ways a table that is fine as a spreadsheet is wrong as
+`layout.js` notices four ways a table that is fine as a spreadsheet is wrong as
 chart input, and `profile.js` reports each as a quality note with the step that
 fixes it, in the reader's column names:
 
@@ -715,6 +715,14 @@ fixes it, in the reader's column names:
   Shape-tab step, which writes one row per value. It looks for `;`, `|` and `,`,
   and a comma has to be most of the column with short, recurring pieces, or
   `Surname, Given` and a constant `Population, total` would be lists.
+- **One value written several ways** (`Python`, `python`, `PYTHON`): offered
+  `merge`, which gives every cell the spelling most rows use. Only capitals and
+  spacing are folded, by `spellingKey` in `transform.js`, which the note and the
+  step both read, so the note never names a pair the step would leave apart.
+  Accents are not folded: `Résumé` and `Resume` may be two things, and that is a
+  person's call. The detector skips a column by its `identifier` role rather than
+  `idLike`, because a column of `Python`, `python` and `PYTHON` is all distinct as
+  written, which is exactly what makes it look like ids.
 - **A repeated grain**: a measure that never moves within the rows sharing some
   other column (an order's shipping on each of its lines). Summed it is counted
   once per row; averaged, each group is weighted by its size. The warning rides on

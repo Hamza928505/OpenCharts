@@ -28,6 +28,9 @@ A recipe is one JSON object, or a file holding one. Every key is optional except
   - `{"split": "genres", "sep": ";"}`: one row per value in a cell that lists
     several. The other columns are copied, so a total of one counts a row once
     per value; `sep` is required.
+  - `{"merge": "skill"}`: one spelling for values that differ only in capitals
+    or spaces (`Python`, `python`, `PYTHON`), the one most rows use. Put it
+    before a group or a count, or each spelling is a group of its own.
   - `{"bin": "age", "bins": 10}`, `{"sort": "year", "dir": "desc"}`,
     `{"limit": 10}`, `{"transpose": true}`.
   - `{"pivot": "source", "rows": "year", "value": "mean"}`: one column per

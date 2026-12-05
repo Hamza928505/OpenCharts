@@ -21,7 +21,7 @@
  * keeps. Every check is on what the cells say, never on a guess about intent,
  * and a column named like a measure is trusted to be one by its role alone.
  */
-import { toNumber } from './transform.js';
+import { toNumber, spellingKey } from './transform.js';
 
 const MAX_SCAN_ROWS = 20000;
 
@@ -60,6 +60,33 @@ function periodsAcross(columns, rows) {
     };
   }
   return null;
+}
+
+/**
+ * Text columns where one value is written several ways that differ only in
+ * capitals or spacing ("Python", "python", "PYTHON"). Counted as it is, each
+ * spelling is a group of its own. `spellingKey` is the merge step's own rule,
+ * so the note never names a variant the step would leave apart.
+ */
+function spellings(columns, rows) {
+  const found = [];
+  for (const c of columns) {
+    if (c.type !== 'text' && c.type !== 'category') continue;
+    // Not `idLike`: a column holding "Python", "python" and "PYTHON" is all
+    // distinct as written, which is what makes it look like ids.
+    if (c.role === 'identifier') continue;
+    const ways = new Map();
+    for (const r of rows) {
+      const v = clean(r[c.index]).replace(/ +/g, ' ');
+      if (!v) continue;
+      const k = spellingKey(v);
+      if (!ways.has(k)) ways.set(k, new Set());
+      ways.get(k).add(v);
+    }
+    const variants = [...ways.values()].filter((s) => s.size > 1).map((s) => [...s]);
+    if (variants.length) found.push({ column: c.name, index: c.index, values: variants.length, example: variants[0] });
+  }
+  return found;
 }
 
 /** Text columns whose cells list several values that recur across rows. */
@@ -187,11 +214,12 @@ export function repeatedWarning(repeated, agg, groupIndex) {
  * @param {string[]} headers
  * @param {string[][]} rows
  * @param {object[]} columns from `profileColumn`
- * @returns {{ periods: object|null, multiValue: object[], repeated: object[], notes: object[] }}
+ * @returns {{ periods: object|null, multiValue: object[], repeated: object[], spelled: object[], notes: object[] }}
  */
 export function layoutOf(headers, rows, columns) {
   const periods = periodsAcross(columns, rows);
   const multiValue = multiValued(columns, rows);
+  const spelled = spellings(columns, rows);
   const repeated = repeatedGrain(columns, rows);
   const notes = [];
 
@@ -225,6 +253,17 @@ export function layoutOf(headers, rows, columns) {
     });
   }
 
+  for (const s of spelled) {
+    const shown = s.example.slice(0, 3).map((v) => `"${v}"`).join(', ');
+    notes.push({
+      level: 'warn',
+      column: s.column,
+      text: `"${s.column}" writes ${s.values === 1 ? 'one value' : `${s.values} values`} more than one way, differing only in `
+        + `capitals or spaces (${shown}${s.example.length > 3 ? ', …' : ''}). Counted or grouped as it is, each spelling is a group of its own. `
+        + `Merge them (the data editor's "Merge spellings of one value" step; in a recipe, {"merge": "${s.column}"}).`,
+    });
+  }
+
   for (const r of repeated) {
     notes.push({
       level: 'warn',
@@ -235,5 +274,5 @@ export function layoutOf(headers, rows, columns) {
     });
   }
 
-  return { periods, multiValue, repeated, notes };
+  return { periods, multiValue, repeated, spelled, notes };
 }

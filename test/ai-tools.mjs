@@ -208,6 +208,15 @@ for (const [cell, want] of Object.entries(CELLS)) {
   assert.equal(num(cell), Number.isNaN(want) ? 0 : want, `the chart reads ${JSON.stringify(cell)} as ${want}`);
   assert.equal(looksNumeric(cell), cell === '' || !Number.isNaN(want), `looksNumeric(${JSON.stringify(cell)})`);
 }
+// One skill written three ways is one bar once merged, and the counts are the file's.
+const spelt = { headers: ['skill'], rows: ['Python', 'python', 'PYTHON', 'SQL', 'sql', 'Sql', 'Excel', 'excel', 'EXCEL', 'Python'].map((v) => [v]) };
+const count = { group: 'skill', agg: 'count' };
+const apart = json(call('create_chart', { chart: 'bar-vertical', title: 'S', recipe: { steps: [count] } }, { table: spelt }));
+const merged = json(call('create_chart', { chart: 'bar-vertical', title: 'S', recipe: { steps: [{ merge: 'skill' }, count] } }, { table: spelt }));
+assert.equal(apart.holds.rows, 9, 'unmerged, each spelling is a bar');
+assert.equal(merged.holds.rows, 3, 'merged, one bar per skill');
+assert.deepEqual(merged.holds.first[0], ['Python', '4']);
+
 // A blank or a word in a column of numbers leaves its row out, and says so, rather than drawing 0.
 const gappy = parseTable('month,revenue,cost\n2024-01,"1,200",300\n2024-02,,310\n2024-03,N/A,290\n2024-04,610,—\n'
   + '2024-05,"1,234,567",320\n2024-06,700,320\n2024-07,720,330\n2024-08,740,335\n2024-09,760,340\n2024-10,780,345', true);

@@ -518,7 +518,7 @@ export function profileTable(table) {
     duplicates,
     relationshipsLimited: variable.length > scanned.length || groups.length > 40,
     quality: qualityNotes(columns, duplicates, layout.notes),
-    layout: { periods: layout.periods, multiValue: layout.multiValue, repeated: layout.repeated },
+    layout: { periods: layout.periods, multiValue: layout.multiValue, repeated: layout.repeated, spelled: layout.spelled },
     correlations: correlations.slice(0, 5),
     separators: separators.slice(0, 3),
   };
