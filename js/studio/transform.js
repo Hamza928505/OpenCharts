@@ -60,6 +60,7 @@ export const OPS = [
   { id: 'transpose', label: 'Swap rows and columns' },
   { id: 'pivot', label: 'One column per value of…' },
   { id: 'split', label: 'One row per value in a cell…' },
+  { id: 'merge', label: 'Merge spellings of one value…' },
 ];
 
 /**
@@ -341,6 +342,41 @@ function opSplit(table, step) {
   return { headers: [...table.headers], rows };
 }
 
+/**
+ * Two cells that differ only in capitals or spacing name one value: "Python",
+ * "python " and "PYTHON" are one skill. Accents are not folded, so "Résumé" and
+ * "Resume" stay two; that is a judgement a person makes, not a rule.
+ */
+export const spellingKey = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * One spelling for each value written several ways: every cell takes the
+ * spelling most of its kind use, the first seen on a tie. A blank stays blank.
+ * Counted before this, each spelling is a group of its own.
+ */
+function opMerge(table, step) {
+  const c = step.col | 0;
+  const ways = new Map();
+  for (const r of table.rows) {
+    const v = String(r[c] ?? '').trim().replace(/\s+/g, ' ');
+    if (!v) continue;
+    const k = v.toLowerCase();
+    if (!ways.has(k)) ways.set(k, new Map());
+    ways.get(k).set(v, (ways.get(k).get(v) || 0) + 1);
+  }
+  const best = new Map([...ways].map(([k, m]) => [k, [...m].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]));
+  return {
+    headers: [...table.headers],
+    rows: table.rows.map((r) => {
+      const k = spellingKey(r[c]);
+      if (!k) return [...r];
+      const copy = [...r];
+      copy[c] = best.get(k);
+      return copy;
+    }),
+  };
+}
+
 /** What can sit between the values in a cell, as the editor offers them. */
 export const SEPARATORS = [
   { id: ';', label: 'a semicolon ;' },
@@ -351,11 +387,11 @@ export const SEPARATORS = [
 
 const RUNNERS = {
   filter: opFilter, group: opGroup, sort: opSort, limit: opLimit, bin: opBin, transpose: opTranspose, pivot: opPivot,
-  split: opSplit,
+  split: opSplit, merge: opMerge,
 };
 
 /** The steps Arquero has no equivalent for; a pipeline holding one runs natively. */
-const NATIVE_ONLY = new Set(['bin', 'transpose', 'pivot', 'split']);
+const NATIVE_ONLY = new Set(['bin', 'transpose', 'pivot', 'split', 'merge']);
 
 /**
  * Run every step in order.
@@ -559,6 +595,8 @@ export function describeStep(step, headers) {
     }
     case 'split':
       return `One row for each value in ${name(step.col)}, split at "${step.sep || ';'}" — a total of another column then counts a row once per value`;
+    case 'merge':
+      return `One spelling for each value of ${name(step.col)} written with different capitals or spaces, the one most rows use`;
     default: return 'Unknown step';
   }
 }
@@ -589,6 +627,7 @@ export function defaultStep(op, table) {
       const col = firstText < 0 ? 0 : firstText;
       return { op, col, sep: ';' };
     }
+    case 'merge': return { op, col: firstText < 0 ? 0 : firstText };
     default: return { op };
   }
 }

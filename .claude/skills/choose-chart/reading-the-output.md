@@ -20,6 +20,9 @@ before choosing.**
 - A `Note (warn)` says a column holds several values in one cell (`Action; Comedy`):
   add the `{"split": "<column>", "sep": ";"}` step it prints before grouping or
   counting it. A total of any other column then counts a row once per value.
+- A `Note (warn)` says a column writes one value more than one way (`Python`,
+  `python`): add the `{"merge": "<column>"}` step it prints before grouping or
+  counting it.
 - A `Note (warn)` says a measure is the same on every row sharing another column,
   and a view carries a `!` or a `warning` saying its total or average repeats it:
   group by that column and take the average first, then total. Do not report the

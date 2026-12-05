@@ -48,6 +48,23 @@ const constant = make(['Series', 'Year', 'Value'], (i) => ['Population, total', 
 assert.deepEqual(layout(constant).multiValue, [], 'a cell that says one thing in every row is a label');
 assert.deepEqual(layout(plain).multiValue, []);
 
+// One value written several ways is found by the merge step's own rule, and merged by it.
+const spelt = { headers: ['skill', 'years'], rows: [['Python', '3'], ['python', '1'], ['PYTHON', '2'], ['python', '4'], ['SQL', '4'], ['sql ', '2'], ['Excel', '5'], ['', '1']] };
+const sp = layout(spelt).spelled;
+assert.equal(sp.length, 1);
+assert.equal(sp[0].values, 2, 'Python and SQL are each written more than one way');
+assert.deepEqual(sp[0].example, ['Python', 'python', 'PYTHON']);
+assert.ok(notes(spelt).some((t) => /"skill" writes 2 values more than one way/.test(t) && /\{"merge": "skill"\}/.test(t)), 'the note names the step');
+assert.deepEqual(layout({ headers: ['skill', 'n'], rows: [['Résumé', '1'], ['Resume', '2'], ['CV', '3']] }).spelled, [], 'accents are not folded');
+assert.deepEqual(layout({ headers: ['id', 'n'], rows: [['ab1', '1'], ['AB1', '2'], ['cd2', '3']] }).spelled, [], 'an identifier is not a spelling');
+assert.deepEqual(layout(plain).spelled, []);
+const merged = runSteps(spelt, [toStep({ merge: 'skill' }, spelt.headers, 1)]).table;
+assert.deepEqual(merged.rows.map((r) => r[0]), ['python', 'python', 'python', 'python', 'SQL', 'SQL', 'Excel', ''],
+  'each takes the spelling most rows use (the first seen on a tie), and a blank stays blank');
+assert.deepEqual(toStep({ merge: 'skill' }, spelt.headers, 1), { op: 'merge', col: 0 });
+assert.deepEqual(defaultStep('merge', spelt), { op: 'merge', col: 0 });
+assert.match(describeStep({ op: 'merge', col: 0 }, spelt.headers), /One spelling for each value of skill/);
+
 // A repeated grain: the shipping cost belongs to the order, not to its lines. (Irregular, as a real cost is: a tidy run of steps reads as a counter.)
 const orders = make(['Order', 'Line', 'Shipping', 'Amount'], (i) => [`O${Math.floor(i / 3)}`, i % 3, [12.5, 8, 31, 19.75, 6, 27, 14, 40, 9.5, 22][Math.floor(i / 3)], 3 + ((i * 37) % 11)], 30);
 const rep = layout(orders).repeated;
@@ -112,6 +129,7 @@ for (const set of labels.datasets) {
   seen[set.id] = l;
   assert.deepEqual(l.multiValue, [], `${set.id}: no list in a cell`);
   assert.deepEqual(l.repeated, [], `${set.id}: no repeated grain`);
+  assert.deepEqual(l.spelled, [], `${set.id}: no value written two ways`);
 }
 assert.equal(seen.wbpop.periods && seen.wbpop.periods.kind, 'years', 'the World Bank file runs by year across');
 assert.equal(seen.wbpop.periods.rowsAre, 'things');
@@ -119,4 +137,4 @@ assert.equal(seen.gistemp.periods && seen.gistemp.periods.kind, 'months', 'the N
 assert.equal(seen.gistemp.periods.rowsAre, 'periods', 'with a year down the side');
 assert.deepEqual(Object.keys(seen).filter((id) => seen[id].periods).sort(), ['gistemp', 'wbpop'], 'and nothing else is called wide');
 
-console.log('Layout: periods across, lists in a cell, repeated grain, the split step and its recipe passed.');
+console.log('Layout: periods across, lists in a cell, repeated grain, spellings, the split and merge steps and their recipes passed.');

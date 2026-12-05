@@ -656,6 +656,10 @@ export function openDataDialog(def, spec, onApply, seed, from = {}) {
         body.appendChild(colSelect(headers, step.col, (v) => { step.col = v; change(); }, 'Column holding several values'));
         body.appendChild(el('span', 'shape-word', 'separated by'));
         body.appendChild(pickSelect(SEPARATORS, step.sep || ';', (v) => { step.sep = v; change(); }, 'What sits between the values'));
+      } else if (step.op === 'merge') {
+        body.appendChild(el('span', 'shape-word', 'One spelling for each value of'));
+        body.appendChild(colSelect(headers, step.col, (v) => { step.col = v; change(); }, 'Column whose spellings to merge'));
+        body.appendChild(el('span', 'shape-word', 'that differs only in capitals or spaces'));
       }
 
       row.appendChild(body);

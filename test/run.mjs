@@ -5695,6 +5695,30 @@ check(turnedGrid.pivotForm === 'Column whose values become columns|Column whose 
   && turnedGrid.pivotHead === '2024,Q1,Q2,Q3,Q4',
   'and a pivot, whose form names each column it turns', `${turnedGrid.pivotForm} / ${turnedGrid.pivotHead}`);
 
+// Merging spellings is a Shape step with one choice, the column, and its preview holds one spelling.
+await page.goto(`${base}/studio.html?chart=bar-vertical`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+const mergeStep = await page.evaluate(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { getChart, newSpec } = await import('/js/studio/registry.js');
+  const { openDataDialog } = await import('/js/studio/DataDialog.js');
+  const def = getChart('bar-vertical');
+  openDataDialog(def, newSpec(def), () => {}, { headers: ['skill', 'n'], rows: [['Python', '1'], ['python', '2'], ['PYTHON', '3'], ['SQL', '4']] });
+  await sleep(400);
+  [...document.querySelectorAll('.dlg-tab')].find((t) => /Shape/.test(t.textContent)).click();
+  await sleep(300);
+  const add = document.querySelector('.shape-add .shape-select');
+  add.value = 'merge';
+  add.dispatchEvent(new Event('change', { bubbles: true }));
+  await sleep(350);
+  return {
+    form: [...document.querySelectorAll('.shape-step select')].map((x) => x.getAttribute('aria-label')).join('|'),
+    cells: [...document.querySelectorAll('.shape-preview tbody tr')].map((tr) => tr.cells[0].textContent).join(','),
+  };
+});
+check(mergeStep.form === 'Column whose spellings to merge' && mergeStep.cells === 'Python,Python,Python,SQL',
+  'the Shape tab merges one value written several ways', `${mergeStep.form} / ${mergeStep.cells}`);
+
 await page.goto(`${base}/studio.html?chart=sankey`, { waitUntil: 'networkidle' });
 await page.waitForTimeout(1800);
 const noSwap = await page.evaluate(async () => {

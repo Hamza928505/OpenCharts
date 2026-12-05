@@ -84,6 +84,7 @@ export function toStep(raw, headers, n) {
     case 'split':
       if (typeof raw.sep !== 'string' || raw.sep === '') bad(`Step ${n}: "sep" is what sits between the values in a cell, such as ";" or "|".`);
       return { op, col: col(raw.split), sep: raw.sep };
+    case 'merge': return { op, col: col(raw.merge) };
     default: return { op };
   }
 }

@@ -73,6 +73,7 @@ const STEP_SCHEMA = {
     value: str('Pivot: the column holding the values.'),
     split: str('One row per value in this column\'s cells.'),
     sep: str('What sits between the values in a cell, such as ";".'),
+    merge: str("One spelling for this column's values that differ only in capitals or spaces."),
   },
 };
 

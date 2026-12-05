@@ -21,6 +21,7 @@ export const STEP_FORMS = {
   transpose: '{"transpose": true}',
   pivot: '{"pivot": "<column>", "rows": "<column>", "value": "<column>"}  one column per value; refuses two rows in one cell unless "agg" is given',
   split: '{"split": "<column>", "sep": ";"}  one row per value in a cell',
+  merge: '{"merge": "<column>"}  one spelling for values that differ only in capitals or spaces',
 };
 
 /**
