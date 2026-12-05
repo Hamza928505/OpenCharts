@@ -8,7 +8,7 @@
 
 import { C } from '../palette.js';
 import { baseOpts } from '../chartjs-base.js';
-import { srcFn } from '../serialize.js';
+import { srcFn, quote } from '../serialize.js';
 
 /** The shared retail hierarchy the three charts read from. */
 const RETAIL_GROUPS = ['Women', 'Men', 'Living'];
@@ -92,7 +92,7 @@ export const hierarchyCharts = [
               tooltip: {
                 callbacks: {
                   title: srcFn(`(ctx) => (ctx[0].raw._data ? ctx[0].raw._data.label : ctx[0].raw.g) || ''`),
-                  label: srcFn(`(ctx) => ${JSON.stringify(spec.opts.prefix || '')} + ctx.raw.v + ${JSON.stringify(spec.opts.suffix || '')}`),
+                  label: srcFn(`(ctx) => ${quote(spec.opts.prefix || '')} + ctx.raw.v + ${quote(spec.opts.suffix || '')}`),
                 },
               },
             },

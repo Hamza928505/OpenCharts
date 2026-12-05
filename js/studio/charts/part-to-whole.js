@@ -8,7 +8,7 @@
 
 import { C, MONTHS, withAlpha } from '../palette.js';
 import { baseOpts, sliceLegend } from '../chartjs-base.js';
-import { srcFn } from '../serialize.js';
+import { srcFn, quote } from '../serialize.js';
 
 /** Shared control block for the slice-based charts. */
 const sliceControls = [
@@ -71,7 +71,7 @@ export const partToWholeCharts = [
         options: baseOpts({
           layout: { padding: 16 },
           interaction: { intersect: true, mode: 'nearest' },
-          plugins: { tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.label + ': ' + ctx.parsed + ${JSON.stringify(spec.opts.suffix || '')}`) } } },
+          plugins: { tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.label + ': ' + ctx.parsed + ${quote(spec.opts.suffix || '')}`) } } },
         }),
       }),
     },
@@ -113,7 +113,7 @@ export const partToWholeCharts = [
           cutout: spec.opts.cutout + '%',
           layout: { padding: 16 },
           interaction: { intersect: true, mode: 'nearest' },
-          plugins: { tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.label + ': ' + ctx.parsed + ${JSON.stringify(spec.opts.suffix || '')}`) } } },
+          plugins: { tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.label + ': ' + ctx.parsed + ${quote(spec.opts.suffix || '')}`) } } },
         }),
       }),
     },
