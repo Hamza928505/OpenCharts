@@ -10,6 +10,25 @@ import { baseOpts, xAxis, yAxis, TICK, seriesLegend, valueAxisControls, valueAxi
 import { REFERENCE_CONTROL, referenceDatasets, referenceLegend } from '../reference.js';
 import { tickFormat, srcFn } from '../serialize.js';
 
+const JS_UNSAFE_CHAR_MAP = {
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+  '\\': '\\\\',
+  '\b': '\\b',
+  '\f': '\\f',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\0': '\\0',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+function escapeJsCodeLiteral(str) {
+  return str.replace(/[<>\/\\\b\f\n\r\t\0\u2028\u2029]/g, (ch) => JS_UNSAFE_CHAR_MAP[ch]);
+}
+
 /** Controls shared by the plain grouped/stacked bars. */
 const barStyleControls = [
   { group: 'Style', type: 'slider', key: 'opts.radius', label: 'Corner radius', min: 0, max: 14, step: 1,
@@ -490,11 +509,11 @@ export const barCharts = [
         options: baseOpts({
           indexAxis: 'y',
           scales: {
-            x: yAxis({ ticks: { ...TICK, callback: srcFn(`(v) => Math.abs(v).toFixed(1) + ${JSON.stringify(spec.opts.suffix || '')}`) } }),
+            x: yAxis({ ticks: { ...TICK, callback: srcFn(`(v) => Math.abs(v).toFixed(1) + ${escapeJsCodeLiteral(JSON.stringify(spec.opts.suffix || ''))}`) } }),
             y: xAxis(),
           },
           plugins: {
-            tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.dataset.label + ': ' + Math.abs(ctx.parsed.x).toFixed(1) + ${JSON.stringify(spec.opts.suffix || '')}`) } },
+            tooltip: { callbacks: { label: srcFn(`(ctx) => ' ' + ctx.dataset.label + ': ' + Math.abs(ctx.parsed.x).toFixed(1) + ${escapeJsCodeLiteral(JSON.stringify(spec.opts.suffix || ''))}`) } },
           },
         }),
       }),
