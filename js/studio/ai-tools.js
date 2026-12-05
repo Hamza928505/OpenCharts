@@ -585,6 +585,10 @@ export function runTool(call, ctx) {
       return ok(list.length ? { open: open && open.id, charts: list } : { charts: [], note: 'Nothing is kept on this browser yet.' });
     }
     if (call.name === 'open_chart') {
+      // The open chart has an ID, and the prompt names it, before its first edit keeps it in My charts.
+      if (open && String(call.input.id).trim() === open.id) {
+        return ok({ ok: true, id: open.id, name: (open.spec.caption && open.spec.caption.title) || open.def.title, chart: open.def.id, note: 'It is already open.' });
+      }
       const r = ctx.open ? ctx.open(call.input.id) : { ok: false, message: 'Charts cannot be opened from here.' };
       return r.ok ? ok(r) : fail(r.message);
     }
