@@ -27,7 +27,7 @@
  * `filter → group → sort → limit` reads exactly as it is written.
  */
 
-import { looksNumeric, transposeTable } from './dataio.js';
+import { looksNumeric, readNumber, transposeTable } from './dataio.js';
 
 /** How a group's rows are folded into one. */
 export const AGGREGATES = [
@@ -63,25 +63,13 @@ export const OPS = [
 ];
 
 /**
- * A cell as a number, or NaN.
- *
- * Tolerant in the same way `looksNumeric` is — currency, thousands separators
- * and a trailing percent all survive — because a column that reads as numeric
- * to the validator has to read as numeric to the arithmetic, or a filter would
- * silently drop every row of a table of prices.
+ * A cell as a number, or NaN — `readNumber` in `dataio.js`, the reader the
+ * validator and the chart use too, so a column of prices reads the same to the
+ * arithmetic as to the chart drawn from it.
  */
 export function toNumber(cell) {
   if (typeof cell === 'number') return Number.isFinite(cell) ? cell : NaN;
-  if (cell == null) return NaN;
-  const t = String(cell).trim();
-  if (!t || !looksNumeric(t)) return NaN;
-  const core = t
-    .replace(/^[-+]?\s*[$£€¥₹]?\s*/, '')
-    .replace(/\s*[%$£€¥₹]?$/, '')
-    .replace(/[\s,](?=\d{3}\b)/g, '')
-    .replace(',', '.');
-  const n = Number(core);
-  return Number.isFinite(n) ? (t.trim().startsWith('-') ? -Math.abs(n) : n) : NaN;
+  return readNumber(cell);
 }
 
 /**

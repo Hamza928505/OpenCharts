@@ -175,7 +175,9 @@ const CURRENCY = '$£€¥₹';
 const isDigit = (c) => c >= '0' && c <= '9';
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r'
   || c === '\f' || c === '\v' || c === '\u00a0';
-const isGroupSep = (c) => c === ' ' || c === ',' || c === '.';
+// Spaces a locale export groups with (`1 234`, Excel's no-break spaces) and the
+// Swiss apostrophe (`1'234`), beside the comma and the point.
+const isGroupSep = (c) => c === ' ' || c === ',' || c === '.' || c === ' ' || c === ' ' || c === "'";
 const isDecimalSep = (c) => c === ',' || c === '.';
 
 /**
@@ -230,15 +232,39 @@ function isPlain(runs, seps) {
   return isDecimalSep(seps[0]) && runs[1] >= 1;
 }
 
-const looksNumeric = (cell) => {
-  if (cell === '' || cell == null) return true;
-  const s = String(cell).trim();
-  if (!s) return true;
+/**
+ * Which separator is the decimal point, by index into `seps`, or -1.
+ *
+ * Two kinds of separator make the last one the decimal (`1,234.5`,
+ * `1.234,5`); one kind used more than once is grouping (`1,234,567`,
+ * `1.234.567`). A lone comma before three digits is grouping (`1,234`) unless
+ * it follows a lone 0 (`0,500`), and a lone point is a decimal (`1.234`), as
+ * `Number` reads it.
+ */
+function decimalAt(runs, seps, grouped, leadZero) {
+  const n = seps.length;
+  if (!n) return -1;
+  if (!grouped) return 0;
+  if (!runs.slice(1).every((r) => r === 3)) return n - 1;
+  if (new Set(seps).size > 1 && isDecimalSep(seps[n - 1])) return n - 1;
+  return n === 1 && (seps[0] === '.' || leadZero) ? 0 : -1;
+}
 
-  // Peel a leading sign and currency, and a trailing percent or currency —
-  // the same two edges the regexes used to strip, in the same order.
+/**
+ * A cell as a number, or NaN. The one reader: the grid's flag, the recipe's
+ * arithmetic and the chart all read a cell through it, so they cannot
+ * disagree about one. They did: the chart's reader read `1,234` as 1.234 and
+ * `1,234,567` as 0, while the recipe's read both right. Anything that is not a
+ * number to a person (a blank, `N/A`, `—`, `12 kg`) is NaN, never 0.
+ */
+function readNumber(cell) {
+  if (cell == null) return NaN;
+  const s = String(cell).trim();
+
+  // Peel a leading sign and currency, and a trailing percent or currency.
   let i = 0;
   let j = s.length;
+  const negative = s[0] === '-';
   if (s[i] === '+' || s[i] === '-') i++;
   while (i < j && isSpace(s[i])) i++;
   if (i < j && CURRENCY.includes(s[i])) i++;
@@ -246,39 +272,45 @@ const looksNumeric = (cell) => {
   while (j > i && isSpace(s[j - 1])) j--;
   if (j > i && (s[j - 1] === '%' || CURRENCY.includes(s[j - 1]))) j--;
   while (j > i && isSpace(s[j - 1])) j--;
-  if (j <= i) return false;
+  if (j <= i) return NaN;
 
   const core = s.slice(i, j);
 
   // An exponent, if there is one, is everything from the first e — a second
-  // one is a stray letter and fails below, as it did before.
+  // one is a stray letter and fails below.
   let mantissa = core;
+  let exponent = '';
   const e = core.search(/[eE]/);
   if (e >= 0) {
     mantissa = core.slice(0, e);
-    let k = e + 1;
-    if (core[k] === '+' || core[k] === '-') k++;
-    if (k >= core.length) return false;
-    for (; k < core.length; k++) if (!isDigit(core[k])) return false;
+    exponent = core.slice(e);
+    let k = 1;
+    if (exponent[k] === '+' || exponent[k] === '-') k++;
+    if (k >= exponent.length) return NaN;
+    for (; k < exponent.length; k++) if (!isDigit(exponent[k])) return NaN;
   }
 
   const scan = scanMantissa(mantissa);
-  if (!scan) return false;
-  return isGrouped(scan.runs, scan.seps) || isPlain(scan.runs, scan.seps);
-};
+  if (!scan) return NaN;
+  const grouped = isGrouped(scan.runs, scan.seps);
+  if (!grouped && !isPlain(scan.runs, scan.seps)) return NaN;
+  const d = decimalAt(scan.runs, scan.seps, grouped, scan.runs[0] === 1 && mantissa[0] === '0');
+  let digits = '';
+  let k = 0;
+  for (const c of mantissa) {
+    if (isDigit(c)) digits += c;
+    else if (k++ === d) digits += '.';
+  }
+  const n = Number(digits + exponent);
+  return negative ? -n : n;
+}
+
+const looksNumeric = (cell) => cell == null || String(cell).trim() === '' || Number.isFinite(readNumber(cell));
 
 const allNumeric = (cells) => cells.length > 0 && cells.every(looksNumeric);
 
 const num = (v, fallback = 0) => {
-  if (v == null || v === '') return fallback;
-  // Tolerate 1,234.5 / 1 234,5 / $1,234 / 42% — people paste formatted numbers.
-  const cleaned = String(v).replace(/[^0-9eE+\-.,]/g, '');
-  const dot = cleaned.lastIndexOf('.');
-  const comma = cleaned.lastIndexOf(',');
-  let normalised = cleaned;
-  if (comma > dot) normalised = cleaned.replace(/\./g, '').replace(',', '.');
-  else normalised = cleaned.replace(/,/g, '');
-  const n = Number(normalised);
+  const n = typeof v === 'number' ? v : readNumber(v);
   return Number.isFinite(n) ? n : fallback;
 };
 
@@ -1131,7 +1163,7 @@ export function combineRepeats(table) {
   return { headers: [...table.headers], rows: [...byLabel.values()] };
 }
 
-export { num, looksNumeric };
+export { num, looksNumeric, readNumber };
 
 /* ── What a chart expects ────────────────────────────────────────────────────
  * A file arrives in whatever shape its author chose, which is rarely the shape

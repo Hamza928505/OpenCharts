@@ -2544,7 +2544,7 @@ takes, so a recipe means one thing in a terminal and in the studio. A total on
 the chart is the total in the file whatever the model's reply says, and the
 suite checks exactly that.
 
-Six rules, each checked:
+Seven rules, each checked:
 
 - **The tools are pure.** Nothing in `ai-tools.js` touches the page, the shelf
   or the network, so `test/ai-tools.mjs` runs all of it under Node, in CI. The
@@ -2566,6 +2566,12 @@ Six rules, each checked:
   Past 24 columns each column is a name, a type and a role, and quality notes
   past eight are counted, which took a 71-column World Bank file from 33K
   characters to 15K.
+- **A blank is left out, never drawn as 0.** Nobody in a conversation can fix
+  a cell, so `buildChart` matches the chart with the unreadable cells of each
+  number column (`numericColumns`, 80% numbers) blank, then leaves out the
+  rows holding one in a column the chart reads, and the steps say how many,
+  where and what ("blank, "N/A""). A `—` in a column the chart does not read
+  keeps its row. Every row gone is an error naming the columns.
 - **A link is read by the page, never the model.** Only a link in the reader's
   own message is fetched, once, by `readDataUrl`, as a step of its own. The
   model has no fetch tool, so an address in a cell or a reply is never followed;
@@ -2749,6 +2755,19 @@ run with at most one decimal separator — are checked against the digit runs it
 found. Behaviour is unchanged: the rewrite was compared against the old
 implementation over 60,000 fuzzed inputs and every fixed case worth naming,
 with no disagreement.
+
+**One reader for a number.** `readNumber` is that scan carried through to a
+value, and `looksNumeric`, `num` (the shapes' reader) and `toNumber` (the
+recipes') are all it. There used to be three, and they disagreed: `num`
+stripped every non-digit and guessed the decimal from the last separator, so
+`1,234` drew as 1.234, `$1,200` as 1.2 and `1,234,567` as **0**, while the
+recipe read all three right and the AI was told numbers the chart did not
+draw. The decimal is read off the digit groups: two kinds of separator make
+the last one the decimal, one kind used twice is grouping, a lone comma
+before three digits is grouping unless it follows a lone 0, and a lone point
+is a decimal. A cell that is not a number to a person is NaN to `readNumber`;
+`num` still hands a renderer its fallback, which is why the AI path does not
+let one reach it (see "Asking for a chart").
 
 `columnRules(shape)` in `dataio.js` says how the grid may treat a shape's
 columns: how many leading ones hold words, the floor below which ✕ is not
