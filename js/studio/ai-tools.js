@@ -22,7 +22,7 @@
  * Inputs are checked against their schema here, not trusted: a free model
  * sends whatever it sends, and a tolerant parser can hand over half an input.
  */
-import { parseTable, applyData } from './dataio.js';
+import { parseTable, applyData, expectedFormat } from './dataio.js';
 import { profileTable } from './profile.js';
 import { rankCharts } from './DataMatch.js';
 import { recommendCharts, summarise } from './recommend.js';
@@ -364,6 +364,14 @@ export function buildChart(table, { chart, title, subtitle, recipe = {} }, base 
   if (!res.ok) throw new RecipeError(`"${def.id}" could not read it: ${res.message}`);
   const h = typeof def.toText === 'function' ? { spec, ...parseTable(def.toText(spec), true) } : null;
   const adjusted = h ? fitToData(def, h, read, { boundsOnly: !!base }).changed : [];
+  // One value everywhere draws marks of one size, which compare nothing. A tree
+  // still shows what holds what, so it is left alone.
+  const held = h ? h.rows.flatMap((r) => r.slice(1)).map(toNumber).filter(Number.isFinite) : [];
+  if (h && h.rows.length > 1 && held.length > 1 && held.every((v) => v === held[0])
+    && expectedFormat(def).shape !== 'tree') {
+    steps.push(`Every value on the chart is ${held[0]}, so every mark is the same size and it compares nothing. `
+      + 'Count or total by a column whose values repeat.');
+  }
   if (!base) {
     spec.caption = { ...(spec.caption || {}), title: String(title || ''), subtitle: String(subtitle || '') };
     tidyCaption(spec);

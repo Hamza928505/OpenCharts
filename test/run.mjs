@@ -728,7 +728,7 @@ const match = await page.evaluate(async () => {
   const flow = await paste('from,to,value\nOrganic,Visit,4200\nVisit,Checkout,3800', true);
   // Words where a number belongs. Nothing that needs a value can draw this —
   // though a graph still can, because two columns of names *are* an edge list.
-  const junk = await paste('label,value\nA,lots\nB,heaps', true);
+  const junk = await paste('label,value\nA,lots\nB,heaps\nA,loads', true);
   // A header row of years cannot be detected, and the tick box is the answer.
   const years = await paste('region,2023,2024\nNorth,520,680\nSouth,440,575', null);
   const yearsFixed = await paste('region,2023,2024\nNorth,520,680\nSouth,440,575', true);
@@ -1967,8 +1967,10 @@ const keeps = await page.evaluate(async () => {
   out.zeroes = offered.filter((e) => /,0(\n|$)/.test(applied(e.def.id, e.table || names).text)).map((e) => e.def.id);
   const counted = ranked.partial.filter((e) => e.counted);
   out.countedIds = counted.map((e) => e.def.id);
-  out.countedOn = counted[0] && counted[0].counted;
-  out.countHolds = counted[0] && counted[0].table.rows;
+  // A tree reads every column (City > Name) and so sorts first; the bar is the one counting a column.
+  const bar = counted.find((e) => e.def.id === 'bar-vertical');
+  out.countedOn = bar && bar.counted;
+  out.countHolds = bar && bar.table.rows;
   out.gauge = out.countedIds.includes('doughnut-gauge') || out.countedIds.includes('calendar-heatmap');
 
   // Every column a chart leaves out is named, and the whole table travels.
@@ -2007,8 +2009,9 @@ const keeps = await page.evaluate(async () => {
   // the ticks follow.
   const def = getChart('bar-vertical');
   const spec = newSpec(def);
-  const whole = io.parseTable('Name,City,Sales\nAcme,Berlin,1\nBeta,Bonn,2', true);
-  openDataDialog(def, spec, () => {}, { headers: ['Name', 'Sales'], rows: [['Acme', '1'], ['Beta', '2']] }, { source: whole });
+  // Berlin twice: a count where every value comes up once is not offered at all.
+  const whole = io.parseTable('Name,City,Sales\nAcme,Berlin,1\nBeta,Bonn,2\nGamma,Berlin,3', true);
+  openDataDialog(def, spec, () => {}, { headers: ['Name', 'Sales'], rows: [['Acme', '1'], ['Beta', '2'], ['Gamma', '3']] }, { source: whole });
   const boxes = () => [...document.querySelectorAll('.dlg .table-column input')];
   const heads = () => [...document.querySelectorAll('.dlg .dgrid-head-input')].map((i) => i.value).join();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

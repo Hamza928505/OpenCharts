@@ -14,7 +14,7 @@
 import {
   parseTable, applyData, toCSV, looksNumeric, expectedFormat, columnRules, countOf, wordColumns,
 } from './dataio.js';
-import { takeHandOff, canCount, countColumn, countRows } from './DataMatch.js';
+import { takeHandOff, canCount, countFor } from './DataMatch.js';
 import { createTableControls } from './tablecontrols.js';
 import { createDataGrid } from './DataGrid.js';
 import { createCombobox } from './Combobox.js';
@@ -1216,9 +1216,9 @@ export function openDataDialog(def, spec, onApply, seed, from = {}) {
     if (!facetBy) {
       const table = grid.getData();
       const words = wordColumns(def, table);
-      const column = words.length && canCount(def) ? countColumn(table) : -1;
-      if (column >= 0) {
-        const name = table.headers[column];
+      const count = words.length && canCount(def) ? countFor(def, table) : null;
+      if (count) {
+        const { name } = count;
         const yes = await ask({
           title: 'That column holds words, not numbers',
           text: `"${words[0]}" has nothing for this chart to measure. It can count how many rows hold each `
@@ -1229,8 +1229,7 @@ export function openDataDialog(def, spec, onApply, seed, from = {}) {
         });
         select('grid');
         if (yes) {
-          const counted = countRows(table, column);
-          grid.setData({ headers: counted.headers, rows: counted.rows });
+          grid.setData({ headers: count.table.headers, rows: count.table.rows });
           refreshFacet();
           status.textContent = `Counted rows per ${name}. Press "Use this data" to draw it.`;
           status.className = 'dlg-status';

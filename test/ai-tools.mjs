@@ -226,4 +226,29 @@ const none = call('create_chart', { chart: 'bar-vertical', title: 'x' }, { table
 assert.equal(none.isError, true);
 assert.match(none.content, /Every row has a blank or a word in "a" or "b"/);
 
+// A table of words is counted, and counted so the chart says something.
+const words = (rows) => { const [headers, ...rest] = rows.split(' / ').map((l) => l.split(',')); return { headers, rows: rest }; };
+const skillsBy = words('category,skill / Programming,JavaScript / Programming,Python / Programming,TypeScript / Data,SQL'
+  + ' / Data,Excel / Data,Power BI / Soft,Communication / Soft,Leadership / Soft,Teamwork / Design,Figma');
+// A tree counts each path, so every skill is a leaf under its category, not the category under itself.
+const tree = json(call('create_chart', { chart: 'treemap', title: 'Skills' }, { table: skillsBy }));
+assert.equal(tree.holds.rows, 10, 'every skill is a leaf');
+assert.deepEqual(tree.holds.first[0], ['Programming > JavaScript', '1']);
+// A column whose values repeat is a category even in a short table, so a person-to-skill list is a network.
+const people = words('person,skill / Ana,Python / Ana,SQL / Ben,Python / Ben,Excel / Ben,Figma'
+  + ' / Cy,SQL / Cy,Excel / Cy,Leadership / Dee,Python / Dee,Teamwork');
+for (const chart of ['network', 'arc-diagram']) {
+  assert.equal(json(call('create_chart', { chart, title: 'Who knows what' }, { table: people })).holds.rows, 10, chart);
+}
+// Where every value comes up once, a count would draw bars of one height, so none is offered, and the miss says why.
+const unique = words('skill / JavaScript / Python / SQL / Excel / Figma');
+const flat = call('create_chart', { chart: 'bar-vertical', title: 'Skills' }, { table: unique });
+assert.equal(flat.isError, true);
+assert.match(flat.content, /Each value of "skill" comes up once/);
+assert.deepEqual(Object.values(json(call('table_overview', {}, { table: unique })).readable).flat(), [], 'nothing reads it');
+// A count asked for by recipe still draws, and says every mark is the same.
+const ones = json(call('create_chart', { chart: 'bar-vertical', title: 'S', recipe: { steps: [{ group: 'skill', agg: 'count' }] } }, { table: unique }));
+assert.match(ones.steps.join(' '), /Every value on the chart is 1, so every mark is the same size/);
+assert.doesNotMatch(tree.steps.join(' '), /Every value on the chart/, 'a tree of single leaves is not warned about');
+
 console.log(`AI tools: ${TOOLS.length} tools, the totals are the file's, ${errs.length} mistakes and ${refused.length} edits refused with a reason, a ${prompt.length}-char prompt.`);
