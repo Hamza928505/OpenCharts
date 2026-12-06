@@ -6927,6 +6927,61 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   check(JSON.stringify(sortedKinds.counts) === '{"Programming":3,"Data":3,"Soft skills":2}' && /Programming \(JavaScript, Python\)/.test(sortedKinds.detail),
     'the model names the kinds, the page counts the rows, and the step shows the whole mapping', JSON.stringify(sortedKinds.counts));
 
+  // Chats are kept in this browser: History reopens one where it stopped, and it carries on.
+  await chatPage.waitForFunction(async () => (await (await import('/js/studio/chats.js')).listChats()).length >= 3, null, { timeout: 5000 });
+  await chatPage.reload({ waitUntil: 'networkidle' });
+  await chatPage.waitForSelector('#ai-col .ai-compose');
+  await chatPage.click('#ai-history');
+  await chatPage.waitForSelector('.ai-history-item');
+  const listedChats = await chatPage.evaluate(() => [...document.querySelectorAll('.ai-history-name')].map((n) => n.textContent));
+  check(listedChats[0] === 'my skills by kind' && listedChats.includes('revenue by region as bars'),
+    'History lists the kept chats, newest first', JSON.stringify(listedChats));
+  await chatPage.locator('.ai-history-open', { hasText: 'revenue by region as bars' }).click();
+  await chatPage.waitForSelector('.ai-log .ai-card');
+  const reopenedChat = await chatPage.evaluate(() => ({
+    user: [...document.querySelectorAll('.ai-log .ai-msg-user')].map((m) => m.textContent),
+    steps: [...document.querySelectorAll('.ai-log .ai-step-title')].map((s) => s.textContent),
+    card: document.querySelector('.ai-log .ai-card-kind')?.textContent,
+    attached: document.querySelector('.ai-attached-name')?.textContent,
+    orb: !!document.querySelector('.ai-log .ai-orb-slot svg'),
+    historyShown: !document.querySelector('.ai-history').hidden,
+  }));
+  check(reopenedChat.user[0] === 'revenue by region as bars' && reopenedChat.steps.includes('Looked at the table') && reopenedChat.card === 'Vertical Bar'
+    && !!reopenedChat.attached && !reopenedChat.orb && !reopenedChat.historyShown,
+  'a kept chat reopens with its messages, steps, charts and table, drawn still', JSON.stringify(reopenedChat));
+  await chatPage.evaluate(async () => {
+    const K = await import('/js/studio/ai.js');
+    K.saveSettings({ provider: 'groq' });
+    K.setModel('groq', 'openai/gpt-oss-120b');
+    K.setKey('groq', 'gsk-chat', false);
+  });
+  const runsBefore = await chatPage.evaluate(() => document.querySelectorAll('.ai-log .ai-run').length);
+  await chatPage.fill('#ai-input', 'hi');
+  await chatPage.press('#ai-input', 'Enter');
+  await chatPage.waitForFunction((n) => document.querySelectorAll('.ai-log .ai-run').length === n + 1
+    && document.querySelector('#ai-send').textContent === 'Send', runsBefore, { timeout: 10000 });
+  const carried = sent.at(-1).messages;
+  check(carried.some((m) => m.role === 'user' && /revenue by region as bars/.test(m.content)) && carried.at(-1).content === 'hi',
+    'and the next message carries on the same conversation', JSON.stringify(carried.map((m) => m.role)));
+  await chatPage.click('#ai-history');
+  await chatPage.waitForSelector('.ai-history-item');
+  const keptBefore = await chatPage.locator('.ai-history-item').count();
+  await chatPage.locator('.ai-history-item', { hasText: 'my skills by kind' }).locator('.ai-history-del').click();
+  await chatPage.getByRole('button', { name: 'Delete it' }).click();
+  await chatPage.waitForFunction((n) => document.querySelectorAll('.ai-history-item').length === n - 1, keptBefore, { timeout: 5000 });
+  check(!(await chatPage.evaluate(() => [...document.querySelectorAll('.ai-history-name')].some((n) => n.textContent === 'my skills by kind'))),
+    'Delete forgets a chat');
+  const kept = await chatPage.evaluate(async () => {
+    const C = await import('/js/studio/chats.js');
+    const all = JSON.stringify(await Promise.all((await C.listChats()).map((c) => C.getChat(c.id))));
+    for (let i = 0; i <= C.CHAT_LIMIT; i++) await C.saveChat({ id: `cap-${i}`, title: `Chat ${i}`, items: [{ kind: 'user', text: 'x' }] });
+    const ids = (await C.listChats()).map((c) => c.id);
+    return { key: all.includes('gsk-chat'), table: all.includes('North'), count: ids.length, first: ids.includes('cap-0'), last: ids.includes(`cap-${C.CHAT_LIMIT}`), limit: C.CHAT_LIMIT };
+  });
+  check(!kept.key && kept.table, 'a chat keeps its table and never the API key', JSON.stringify(kept));
+  check(kept.count === kept.limit && !kept.first && kept.last, `past ${kept.limit} chats the oldest goes, never the one just saved`, JSON.stringify(kept));
+  await chatPage.evaluate(() => indexedDB.deleteDatabase('opencharts'));
+
   check(!chatErrors.length, 'nothing threw in the conversation', chatErrors.slice(0, 2).join(' | '));
   await chatPage.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('opencharts.')) localStorage.removeItem(k); });
   await chatPage.close();

@@ -30,11 +30,16 @@ const seconds = (ms) => (ms < 1000 ? `${Math.max(0.1, ms / 1000).toFixed(1)}s` :
 /**
  * A run's timeline, appended to `parent`.
  *
- * @returns {{ el: HTMLElement, state(name: string, status?: string): void,
- *   step(title: string): {done(title?: string, detail?: string[]): void, fail(message: string, title?: string): void},
+ * `record` is the run as data, filled in as it happens, which is what a kept
+ * chat stores and `replayRun` draws again. `still` draws no orb: a run being
+ * redrawn from a kept chat is not happening.
+ *
+ * @returns {{ el: HTMLElement, record: object, state(name: string, status?: string): void,
+ *   step(title: string, ms?: number): {done(title?: string, detail?: string[]): void, fail(message: string, title?: string): void},
  *   finish(ok: boolean, status: string): void, destroy(): void }}
  */
-export function createTimeline(parent, { title = 'Working on your chart' } = {}) {
+export function createTimeline(parent, { title = 'Working on your chart', still = false } = {}) {
+  const record = { kind: 'run', title, ok: null, status: '', steps: [] };
   const run = el('details', 'ai-run');
   run.open = true;
   const head = el('summary', 'ai-run-head');
@@ -53,7 +58,7 @@ export function createTimeline(parent, { title = 'Working on your chart' } = {})
 
   /** Mount the orb in a state. It has no setter, so a new state is a new orb. */
   const showOrb = async (state, paused = false) => {
-    if (state === orbState && !paused) return;
+    if (still || (state === orbState && !paused)) return;
     orbState = state;
     run.dataset.state = state;
     const lib = await loadOrb();
@@ -69,13 +74,17 @@ export function createTimeline(parent, { title = 'Working on your chart' } = {})
 
   return {
     el: run,
+    record,
     /** What the model is doing now, as an orb state and a few words. */
     state(stateName, text) {
       showOrb(stateName);
       if (text != null) status.textContent = text;
     },
-    step(stepTitle) {
+    /** `ms` is how long a redrawn step took when it ran, rather than now. */
+    step(stepTitle, ms) {
       const t0 = performance.now();
+      const rec = { title: stepTitle, cls: 'is-pending', detail: [], ms: null };
+      record.steps.push(rec);
       const li = el('li', 'ai-step is-pending');
       // A span, because it may move into a <summary>, which holds phrasing content only.
       const row = el('span', 'ai-step-row');
@@ -92,8 +101,10 @@ export function createTimeline(parent, { title = 'Working on your chart' } = {})
         li.className = `ai-step ${cls}`;
         dot.textContent = glyph;
         if (text) label.textContent = text;
-        time.textContent = seconds(performance.now() - t0);
+        const took = ms ?? performance.now() - t0;
+        time.textContent = seconds(took);
         const said = (lines || []).filter(Boolean);
+        Object.assign(rec, { title: label.textContent, cls, detail: said, ms: Math.round(took) });
         if (!said.length) return;
         const d = el('details', 'ai-step-more');
         const s = el('summary');
@@ -114,6 +125,8 @@ export function createTimeline(parent, { title = 'Working on your chart' } = {})
     finish(ok, text) {
       run.classList.toggle('is-failed', !ok);
       status.textContent = text;
+      record.ok = ok;
+      record.status = text;
       // Idle, and held still: nothing is happening any more.
       showOrb('idle', true);
     },
@@ -124,4 +137,16 @@ export function createTimeline(parent, { title = 'Working on your chart' } = {})
       run.remove();
     },
   };
+}
+
+/** A run from a kept chat, drawn again as it ended: the same steps and times, no orb. */
+export function replayRun(parent, item) {
+  const tl = createTimeline(parent, { title: item.title, still: true });
+  for (const s of item.steps || []) {
+    const step = tl.step(s.title, s.ms);
+    if (s.cls === 'is-done') step.done(s.title, s.detail);
+    else if (s.cls === 'is-error') step.fail(s.detail[0] || '', s.title);
+  }
+  if (item.ok != null) tl.finish(item.ok, item.status);
+  return tl;
 }
