@@ -452,7 +452,10 @@ export class StudioApp {
     const embed = document.documentElement.hasAttribute('data-embed');
     let savedAi = null;
     try { savedAi = localStorage.getItem(AI_KEY); } catch { /* not fatal */ }
-    if (!embed && (/[?&]ai=1(&|$)/.test(location.search) || (savedAi === 'open' && aiDocked()))) this._setAi(true);
+    // `?chat=<id>` opens the column on a kept chat, which is how History and the workspace hand one over.
+    const chatId = new URLSearchParams(location.search).get('chat');
+    if (!embed && (/[?&]ai=1(&|$)/.test(location.search) || chatId || (savedAi === 'open' && aiDocked()))) this._setAi(true);
+    if (!embed && chatId) this._mountAiPanel().then((p) => p && p.openChat(chatId));
     // A draft still waiting on its debounce must not be lost with the tab.
     window.addEventListener('pagehide', () => this._flushDraft());
     $('#btn-embed')?.addEventListener('click', () => this._embed());

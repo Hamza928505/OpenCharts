@@ -18,17 +18,24 @@
  *   the data the open chart already holds, and is told which.
  * - **Loaded with the column.** `StudioApp` imports this the first time the
  *   column opens, so a reader who never asks pays nothing for it.
+ *
+ * Every chat is kept in this browser (`chats.js`) with its table, at the end
+ * of each request, so History can reopen it and the conversation carries on.
+ * What is drawn is also recorded as data (`items`), which is what reopening
+ * draws again.
  */
 import { chat, AiError, providerById } from './ai-providers.js';
 import { currentConfig } from './ai.js';
 import { TOOLS, runTool } from './ai-tools.js';
 import { systemPrompt } from './ai-prompt.js';
-import { createTimeline } from './ai-timeline.js';
+import { createTimeline, replayRun } from './ai-timeline.js';
 import { parseTable, looksLikeTable } from './dataio.js';
 import { readDataFile, readDataUrl, ACCEPTED } from './fileimport.js';
 import { facetSource } from './facet.js';
 import { getChart } from './registry.js';
-import { saveChart, getSaved, listSaved, newChartId } from './shelf.js';
+import { saveChart, getSaved, listSaved, newChartId, whenSaved } from './shelf.js';
+import { newChatId, saveChat, getChat, listChats, removeChat } from './chats.js';
+import { ask } from './confirm.js';
 
 /** Model replies per request. A model that has not finished by then is going round in circles. */
 export const MAX_TURNS = 8;
@@ -138,12 +145,18 @@ export class AiPanel {
     this.log = el('div', 'ai-log');
     this.log.setAttribute('role', 'log');
     this.log.setAttribute('aria-label', 'Conversation');
-    this.body.append(this.log);
+    this.history = el('div', 'ai-history');
+    this.history.hidden = true;
+    this.body.append(this.log, this.history);
     this.messages = [];
+    this.items = [];
+    this.chatId = null;
     this.runs = [];
     this.table = null;
     this.told = '';
     this.ctrl = null;
+    this.historyBtn = col.querySelector('#ai-history');
+    this.historyBtn?.addEventListener('click', () => this.toggleHistory());
     this._buildCompose();
   }
 
@@ -241,8 +254,14 @@ export class AiPanel {
     }
     const drop = button('ai-attached-x', '✕');
     drop.setAttribute('aria-label', `Remove ${source}`);
-    drop.addEventListener('click', () => { this.table = null; box.hidden = true; box.textContent = ''; });
+    drop.addEventListener('click', () => this._dropTable());
     box.append(drop);
+  }
+
+  _dropTable() {
+    this.table = null;
+    this.attached.hidden = true;
+    this.attached.textContent = '';
   }
 
   /** The table the model works on: the attached one, or the open chart's data. */
@@ -257,10 +276,20 @@ export class AiPanel {
 
   /* ── the log ───────────────────────────────────────────────────────────── */
 
-  say(who, text) {
+  say(who, text) { return this._draw({ kind: who, text }, true); }
+
+  /** Draw one thing in the log, and record it unless it is being redrawn from a kept chat. */
+  _draw(item, record) {
+    if (record) this.items.push(item);
     if (this.start) this.start.hidden = true;
+    if (item.kind === 'card') return this._drawCard(item);
+    if (item.kind === 'run') {
+      const tl = replayRun(this.log, item);
+      this.runs.push(tl);
+      return tl.el;
+    }
     // `ai-msg-note`, not `ai-note`: that one is the settings dialog's.
-    const m = el('div', `ai-msg ai-msg-${who}`, text);
+    const m = el('div', `ai-msg ai-msg-${item.kind}`, item.text);
     this.log.append(m);
     m.scrollIntoView?.({ block: 'end' });
     return m;
@@ -277,21 +306,31 @@ export class AiPanel {
 
   /** A chart the model made: its name, type and ID, and the way back to it. */
   card(made) {
+    this._draw({
+      kind: 'card',
+      chart: made.def.id,
+      name: made.spec.caption?.title || made.def.title,
+      id: made.entry ? made.entry.id : null,
+      // A chart that could not be kept has no ID to come back to, so it carries itself.
+      ...(made.entry ? {} : { spec: made.spec }),
+    }, true);
+  }
+
+  _drawCard(item) {
     const c = el('div', 'ai-card');
-    const name = el('span', 'ai-card-name', made.spec.caption?.title || made.def.title);
-    const kind = el('span', 'ai-card-kind', made.def.title);
-    c.append(name, kind);
-    if (made.entry) c.append(el('span', 'ai-card-id', made.entry.id));
+    c.append(el('span', 'ai-card-name', item.name), el('span', 'ai-card-kind', titleOf(item.chart)));
+    if (item.id) c.append(el('span', 'ai-card-id', item.id));
     const open = button('btn btn-sm', 'Open');
     open.addEventListener('click', () => {
       // The kept version, which may have been edited since it was made.
-      const entry = made.entry ? getSaved(made.entry.id) : null;
-      if (made.entry && !entry) { this.say('error', 'That chart is no longer in My charts.'); return; }
-      this.app.openMade(entry || { chart: made.def.id, spec: made.spec });
+      const entry = item.id ? getSaved(item.id) : null;
+      if (item.id && !entry) { this.say('error', 'That chart is no longer in My charts.'); return; }
+      this.app.openMade(entry || { chart: item.chart, spec: item.spec });
     });
     c.append(open);
     this.log.append(c);
     c.scrollIntoView?.({ block: 'end' });
+    return c;
   }
 
   /** Keep what `create_chart` made as a draft, so it has an ID from the start. */
@@ -322,15 +361,107 @@ export class AiPanel {
     m.append(b);
   }
 
+  /** A new chat. The attached table stays: the next question is often about the same file. */
   reset() {
+    this._clear();
+    this.focus();
+  }
+
+  _clear() {
     if (this.ctrl) this.ctrl.abort();
     this.messages = [];
+    this.items = [];
+    this.chatId = null;
     this.told = '';
     this.runs.forEach((r) => r.destroy());
     this.runs = [];
     this.log.textContent = '';
+    this._showHistory(false);
     if (this.start) this.start.hidden = false;
-    this.focus();
+  }
+
+  /* ── kept chats ────────────────────────────────────────────────────────── */
+
+  /** Keep this chat as it now stands. Called at the end of every request. */
+  async _save() {
+    const first = this.items.find((i) => i.kind === 'user');
+    if (!this.chatId || !first) return;
+    const res = await saveChat({
+      id: this.chatId,
+      title: first.text,
+      messages: this.messages,
+      items: this.items,
+      told: this.told,
+      tables: this.table ? [{ name: this.source, headers: this.table.headers, rows: this.table.rows }] : [],
+    });
+    if (!res.ok && !this.unkept) {
+      this.unkept = true;
+      this.say('note', 'This browser is not keeping chats (a private window, or blocked site data), so this one goes when the page closes.');
+    }
+  }
+
+  /** Reopen a kept chat where it stopped: its log, its table, and the turns the model saw. */
+  async openChat(id) {
+    const c = await getChat(id);
+    if (!c) return false;
+    this._clear();
+    this.chatId = c.id;
+    // Without the provider's own copy of each turn: a thinking block is tied to
+    // the model and the conversation that made it, and this chat may now go to
+    // another. The adapters rebuild a turn from its text and tool calls.
+    this.messages = c.messages.map((m) => (m.role === 'assistant'
+      ? { role: 'assistant', text: m.text, toolCalls: m.toolCalls || [] } : m));
+    this.told = c.told || '';
+    const t = c.tables[0];
+    if (t) this.setTable({ headers: t.headers, rows: t.rows }, t.name);
+    else this._dropTable();
+    for (const item of c.items) this._draw(item, false);
+    this.items = c.items;
+    return true;
+  }
+
+  toggleHistory() { this._showHistory(this.history.hidden); }
+
+  /** The kept chats, in place of the conversation until one is chosen. */
+  async _showHistory(on) {
+    this.history.hidden = !on;
+    this.log.hidden = on;
+    this.historyBtn?.setAttribute('aria-pressed', String(on));
+    if (this.start) this.start.hidden = on || this.items.length > 0;
+    if (!on) return;
+    const chats = await listChats();
+    this.history.textContent = '';
+    this.history.append(el('p', 'ai-history-title', 'Your chats'));
+    if (!chats.length) {
+      this.history.append(el('p', 'ai-start-text', 'No chats kept yet. Each one is kept in this browser when it gets an answer.'));
+      return;
+    }
+    const list = el('ul', 'ai-history-list');
+    for (const c of chats) {
+      const li = el('li', 'ai-history-item');
+      if (c.id === this.chatId) li.setAttribute('aria-current', 'true');
+      const open = button('ai-history-open');
+      open.append(
+        el('span', 'ai-history-name', c.title),
+        el('span', 'ai-history-meta', [whenSaved(c.updatedAt), ...c.tables, c.charts ? `${plural(c.charts, 'chart')}` : ''].filter(Boolean).join(' · ')),
+      );
+      open.addEventListener('click', async () => {
+        if (!(await this.openChat(c.id))) this.say('error', 'That chat is no longer on this browser.');
+      });
+      const del = button('btn btn-sm btn-ghost ai-history-del', 'Delete');
+      del.setAttribute('aria-label', `Delete ${c.title}`);
+      del.addEventListener('click', async () => {
+        const yes = await ask({ title: `Delete “${c.title}”?`, text: 'The chat and its table are kept only in this browser. The charts it made stay in My charts.', tone: 'warn', confirm: 'Delete it', cancel: 'Keep it' });
+        if (!yes) return;
+        await removeChat(c.id);
+        // The chat on screen is gone too, or the next message would keep it again under a new ID.
+        if (c.id === this.chatId) this._clear();
+        this._showHistory(true);
+      });
+      li.append(open, del);
+      list.append(li);
+    }
+    this.history.append(list);
   }
 
   _busy(on) {
@@ -353,6 +484,8 @@ export class AiPanel {
       if (!ready(cfg)) return;
     }
     this.input.value = '';
+    this._showHistory(false);
+    this.chatId ||= newChatId();
     this.say('user', text);
     await this.run(text, cfg);
   }
@@ -360,6 +493,8 @@ export class AiPanel {
   async run(text, cfg) {
     const tl = createTimeline(this.log);
     this.runs.push(tl);
+    this.items.push(tl.record);
+    const chatId = this.chatId;
     const ctrl = this.ctrl = new AbortController();
     this._busy(true);
     const before = this.messages.length;
@@ -462,6 +597,8 @@ export class AiPanel {
     } finally {
       if (this.ctrl === ctrl) this.ctrl = null;
       this._busy(!!this.ctrl);
+      // Kept whatever the outcome, unless the reader has moved to another chat meanwhile.
+      if (this.chatId === chatId) await this._save();
     }
   }
 

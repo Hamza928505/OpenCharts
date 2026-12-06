@@ -2668,6 +2668,29 @@ moves only while a request the reader sent is running, holds still under
 reduced motion on its own, and **rests while off screen** — a check that
 measures it has to put it where it can be seen.
 
+#### Kept chats
+
+Every chat is kept in this browser by `chats.js`, at the end of each request
+whatever its outcome, with its table, so History (`#ai-history`) reopens it
+and the conversation carries on: the model sees the same turns and the same
+rows, and is not told about the table again (`told` is kept too). It is
+IndexedDB, not `localStorage`, because one table can be megabytes; two
+stores, so the list never loads a table. `CHAT_LIMIT` is 30, and the least
+recently used goes, never the one just saved.
+
+Three rules, each checked:
+
+- **What is drawn is also recorded** (`items`: messages, cards, and each run's
+  steps from `createTimeline`'s `record`), and a kept run is redrawn by
+  `replayRun`: the same steps and times, with no orb, because nothing is
+  happening.
+- **A reopened chat drops each assistant turn's `raw`.** A thinking block is
+  tied to the model and conversation that made it, and the chat may now go to
+  another; the adapters rebuild a turn from its text and tool calls.
+- **No key is ever part of a chat**, and the suite searches the store for one.
+
+`?chat=<id>` on an editor URL opens the column on that chat.
+
 #### Changing a chart by ID
 
 "Update chart mx9l9fqw-2: log scale, title it Q3" is `open_chart` (the
