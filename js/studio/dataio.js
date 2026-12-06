@@ -258,6 +258,24 @@ function decimalAt(runs, seps, grouped, leadZero) {
  * number to a person (a blank, `N/A`, `—`, `12 kg`) is NaN, never 0.
  */
 function readNumber(cell) {
+  if (typeof cell !== 'string') return scanNumber(cell);
+  let n = READ_CACHE.get(cell);
+  if (n === undefined) {
+    if (READ_CACHE.size >= READ_CACHE_MAX) READ_CACHE.clear();
+    READ_CACHE.set(cell, (n = scanNumber(cell)));
+  }
+  return n;
+}
+
+// The matcher asks every chart about the same table, so each cell was scanned
+// once per chart: 4,971 rows of 13 numbers took 3.5 s, nearly all of it here.
+// Remembering the answer per cell text makes the repeats a lookup (0.6 s).
+// ponytail: cleared whole at the cap rather than LRU; a table past 200,000
+// distinct cells pays one rescan, which is the old cost, never a wrong answer.
+const READ_CACHE = new Map();
+const READ_CACHE_MAX = 200000;
+
+function scanNumber(cell) {
   if (cell == null) return NaN;
   const s = String(cell).trim();
 
