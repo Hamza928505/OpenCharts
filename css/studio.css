@@ -2775,6 +2775,8 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: var(--r-sm);
 }
 .ai-attached[hidden] { display: none; }
+.ai-attached-list { display: flex; flex-direction: column; gap: .3rem; }
+.ai-attached-list[hidden] { display: none; }
 .ai-attached-name { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .ai-attached-size { color: var(--ink-soft); }
 .ai-attached-sheet { width: auto; padding: .15rem .4rem; font-size: 12px; }

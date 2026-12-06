@@ -2692,6 +2692,21 @@ Three rules, each checked:
 - **A table brought from elsewhere is attached**, and removing it ends the
   hand-off (`clearHandOff`), as the matcher's Clear does.
 
+#### Several tables in one chat
+
+A chat holds up to five tables (`MAX_TABLES`): Attach takes several files at
+once, and a drop, a paste or a link each adds one, a table of the same name
+replacing the last. Each stays its own table. The model is told about all of
+them in one `[Tables: …]` line, and every table tool takes an optional `table`
+naming one: `pickTable` in `ai-tools.js` uses the only one unnamed, refuses a
+call that does not say which of several (naming them), and reads `"all"` as the
+tables stacked by heading with a `File` column first. That is `stackTables` in
+`dataio.js`, the arithmetic that stacks a workbook's sheets with a `Sheet`
+column, so January and February files total to their own rows. An overview
+asked for with several tables and no name lists them, with the columns they
+share. A single table is told and kept exactly as before, so a chat from
+before this reopens unchanged.
+
 #### Kept chats
 
 Every chat is kept in this browser by `chats.js`, at the end of each request
@@ -3279,7 +3294,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **1063 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1077 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above

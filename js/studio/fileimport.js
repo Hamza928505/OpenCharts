@@ -48,7 +48,7 @@
  * it is about not drawing a chart out of a file that was never data.
  */
 
-import { looksLikeTable, parseTable, toCSV } from './dataio.js';
+import { looksLikeTable, parseTable, toCSV, stackTables } from './dataio.js';
 
 /** 10MB. Comfortably more than any hand-made spreadsheet, and a hard ceiling. */
 const MAX_FILE = 10 * 1024 * 1024;
@@ -405,18 +405,15 @@ function gridToCsv(rows) {
 }
 
 /**
- * Every visible sheet stacked into one table, with a `Sheet` column first.
- *
- * Columns are matched by heading rather than position, so a sheet with one more
- * column than the rest, or the same ones in another order, still lines up; a
- * cell the sheet has no column for stays blank.
+ * Every visible sheet stacked into one table, with a `Sheet` column first,
+ * matched by heading (`stackTables`, which stacks a chat's files the same way).
  */
 async function stackSheets(book) {
-  const headers = [];
-  const rows = [];
+  const list = [];
   const notes = [];
   const skipped = [];
   let inflated = 0;
+  let total = 0;
   for (const sheet of book.sheets) {
     const grid = await book.readGrid(sheet);
     inflated += grid.inflated;
@@ -424,33 +421,19 @@ async function stackSheets(book) {
     notes.push(...grid.cuts);
     if (!grid.rows.length) { skipped.push(sheet.name); continue; }
     const table = parseTable(gridToCsv(grid.rows), true);
-    const columnOfHeader = table.headers.map((h) => {
-      const name = String(h).trim();
-      let at = headers.indexOf(name);
-      if (at < 0) at = headers.push(name) - 1;
-      return at;
-    });
-    for (const row of table.rows) {
-      if (rows.length >= MAX_ROWS) {
-        notes.push(`Only the first ${MAX_ROWS.toLocaleString('en')} rows across the sheets were read.`);
-        break;
-      }
-      const out = [sheet.name];
-      row.forEach((cell, c) => { out[columnOfHeader[c] + 1] = cell; });
-      rows.push(out);
+    let rows = table.rows;
+    if (total + rows.length > MAX_ROWS) {
+      rows = rows.slice(0, MAX_ROWS - total);
+      notes.push(`Only the first ${MAX_ROWS.toLocaleString('en')} rows across the sheets were read.`);
     }
-    if (rows.length >= MAX_ROWS) break;
+    total += rows.length;
+    list.push({ name: sheet.name, headers: table.headers, rows });
+    if (total >= MAX_ROWS) break;
   }
-  if (!rows.length) throw new Error('those sheets are empty');
+  if (!total) throw new Error('those sheets are empty');
   if (skipped.length) notes.push(`Empty, so not included: ${skipped.join(', ')}.`);
-
-  let name = 'Sheet';
-  for (let n = 2; headers.includes(name); n++) name = `Sheet ${n}`;
-  const all = [name, ...headers];
-  return {
-    text: toCSV(all, rows.map((r) => Array.from({ length: all.length }, (_, c) => r[c] ?? ''))),
-    notes: [...new Set(notes)],
-  };
+  const stacked = stackTables(list, 'Sheet');
+  return { text: toCSV(stacked.headers, stacked.rows), notes: [...new Set(notes)] };
 }
 
 /** What a reader offers for a workbook: the first sheet, and a way to any other. */

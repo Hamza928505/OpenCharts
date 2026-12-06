@@ -81,7 +81,7 @@ export class StudioHome {
       if (pending) { const entry = pending; pending = null; go(entry); }
     };
     // Removing the table brought from elsewhere ends it everywhere, as the matcher's Clear does.
-    panel.onDropTable = () => clearHandOff();
+    panel.onDropTable = (name) => { if (name === 'your table') clearHandOff(); };
     col.querySelector('.ai-settings-btn').addEventListener('click', () => panel.app.openSettings());
     col.querySelector('.ai-add-key').addEventListener('click', () => panel.app.openSettings());
     panel.paintStart();
