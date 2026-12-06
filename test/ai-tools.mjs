@@ -212,6 +212,8 @@ for (const [cell, want] of Object.entries(CELLS)) {
   assert.equal(num(cell), Number.isNaN(want) ? 0 : want, `the chart reads ${JSON.stringify(cell)} as ${want}`);
   assert.equal(looksNumeric(cell), cell === '' || !Number.isNaN(want), `looksNumeric(${JSON.stringify(cell)})`);
 }
+// A second read of the same text is answered from memory, and must be the same answer.
+for (const [cell, want] of Object.entries(CELLS)) assert.ok(Object.is(toNumber(cell), want), `read again, ${JSON.stringify(cell)} is still ${want}`);
 // One skill written three ways is one bar once merged, and the counts are the file's.
 const spelt = { headers: ['skill'], rows: ['Python', 'python', 'PYTHON', 'SQL', 'sql', 'Sql', 'Excel', 'excel', 'EXCEL', 'Python'].map((v) => [v]) };
 const count = { group: 'skill', agg: 'count' };
