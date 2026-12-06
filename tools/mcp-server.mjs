@@ -93,7 +93,7 @@ const TOOLS = [
         ...TABLE_PROPERTIES,
         recipe: {
           type: 'object',
-          description: 'What to draw and how to get the table there. {"chart": "line-multi", "steps": [{"pivot": "source", "rows": "year", "value": "net_generation"}]}. Keys: chart (required), skip, header, swap, columns, steps (filter, group, bin, sort, limit, transpose, pivot, split), roles {group, value}, facet.',
+          description: 'What to draw and how to get the table there. {"chart": "line-multi", "steps": [{"pivot": "source", "rows": "year", "value": "net_generation"}]}. Keys: chart (required), skip, header, swap, columns, steps (filter, group, bin, sort, limit, transpose, pivot, split, merge, categorize), roles {group, value}, facet. {"merge": "skill"} gives values that differ only in capitals or spaces one spelling. {"categorize": "city", "into": "region", "groups": [{"name": "North", "values": ["Irbid"]}]} writes the group of each row into a new column, to group or count by next; every value must be in exactly one group, and a measure is refused (bin it). Say the categories are yours.',
           properties: { chart: { type: 'string' } },
           required: ['chart'],
         },
