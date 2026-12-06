@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RecipeError, checkRecipe, colIndex, toStep, applyRecipe } from '../js/studio/recipe.js';
+import { OPS } from '../js/studio/transform.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const skill = join(root, '.claude/skills/choose-chart/choose.mjs');
@@ -253,7 +254,7 @@ try {
   assert.match(standaloneHtml, /\.chart-card\s*\{[\s\S]*?box-sizing:\s*border-box;\s*min-width:\s*0;/, 'chart-card includes border-box and min-width: 0');
 
   // MCP schema checks: build_chart lists split, unknown arguments are rejected, and outside paths get the same answer whether or not they exist.
-  assert.match(JSON.stringify(tools[2].inputSchema), /split/, 'build_chart schema description lists split');
+  for (const op of OPS) assert.ok(JSON.stringify(tools[2].inputSchema).includes(op.id), `build_chart's description names the ${op.id} step`);
   const bogusArg = await tool('profile_table', { path: 'test/benchmark/data/drinks.csv', bogus: true });
   assert.equal(bogusArg.isError, true, 'unknown arguments are rejected as additionalProperties: false says');
   assert.match(bogusArg.body, /has no "bogus" argument/);
