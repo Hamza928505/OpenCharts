@@ -1,12 +1,20 @@
-/** The studio's starting place: data in, chart out, saved work close by. */
+/**
+ * The studio's starting place: a chat about your data, examples to start
+ * from, and the charts and chats kept on this browser.
+ *
+ * The chat is the same `AiPanel` as the editor's AI column. It works without
+ * a key too: attach a table and its suggestion chips open a chart on it. A
+ * chart the chat makes opens in the editor once the request is over, with
+ * the conversation carried into the editor's column (`?chat=`).
+ */
 import { getChart } from './registry.js';
-import { parseTable, toCSV } from './dataio.js';
-import { rankCharts, handOff, takeHandOff, clearHandOff, unusedNote } from './DataMatch.js';
-import { readDataFile } from './fileimport.js';
-import { createTableControls } from './tablecontrols.js';
+import { takeHandOff, clearHandOff } from './DataMatch.js';
 import { listSaved, removeSaved, renameSaved, exportShelf, importShelf, whenSaved } from './shelf.js';
+import { listChats } from './chats.js';
 import { mountThemeToggle } from './theme.js';
 import { ask } from './confirm.js';
+import { AiPanel } from './AiPanel.js';
+import { openAiSettings } from './AiSettings.js';
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, className, label) => {
@@ -18,41 +26,13 @@ const element = (tag, className, label) => {
 
 export class StudioHome {
   constructor() {
-    this.input = $('#workspace-paste');
-    this.status = $('#workspace-data-status');
     this.savedStatus = $('#workspace-saved-status');
-    this.suggestions = $('#workspace-suggestions');
-    this.controls = createTableControls({
-      onSheet: (csv) => { this.input.value = csv; this.renderData(); },
-      onColumns: () => this.renderData(),
-    });
-    this.suggestions.before(this.controls.el);
     mountThemeToggle($('#hub-theme-mount'));
     this.renderStarters();
     this.renderSaved();
+    this.renderChats();
+    this.mountChat();
 
-    let timer;
-    this.input.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => this.renderData(), 220);
-    });
-    $('#workspace-file').addEventListener('change', async (event) => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (!file) return;
-      this.status.textContent = `Reading ${file.name}…`;
-      const result = await readDataFile(file);
-      if (!result.ok) { this.status.textContent = result.message; return; }
-      this.input.value = result.text;
-      this.controls.setFile(result);
-      this.renderData();
-    });
-    $('#workspace-clear').addEventListener('click', () => {
-      this.input.value = '';
-      clearHandOff();
-      this.renderData();
-      this.input.focus();
-    });
     $('#workspace-export').addEventListener('click', () => {
       const url = URL.createObjectURL(new Blob([exportShelf()], { type: 'application/json' }));
       const link = element('a');
@@ -76,13 +56,44 @@ export class StudioHome {
         this.savedStatus.textContent = 'Could not read that charts file. Try exporting it again.';
       }
     });
+  }
 
+  mountChat() {
+    const col = $('#workspace-chat');
+    let pending = null;
+    // To the editor, with the conversation: the chat is kept by then, so `chat=` reopens it there.
+    const go = (entry) => {
+      const chat = panel.chatId ? `&chat=${encodeURIComponent(panel.chatId)}` : '';
+      location.href = entry.id
+        ? `studio.html?saved=${encodeURIComponent(entry.id)}${chat}`
+        : `studio.html?chart=${encodeURIComponent(entry.chart)}${chat}`;
+    };
+    const panel = this.chat = new AiPanel(col, {
+      current: () => ({}),
+      // Mid-request, the chart waits for the request to end; from a card, it opens now.
+      openMade: (entry) => { if (panel.ctrl) pending = entry; else go(entry); },
+      applyEdit: () => null,
+      undoEdit: () => false,
+      openSettings: async () => { await openAiSettings(); panel.paintStart(); },
+    });
+    panel.onRunEnd = () => {
+      this.renderChats();
+      if (pending) { const entry = pending; pending = null; go(entry); }
+    };
+    // Removing the table brought from elsewhere ends it everywhere, as the matcher's Clear does.
+    panel.onDropTable = () => clearHandOff();
+    col.querySelector('.ai-settings-btn').addEventListener('click', () => panel.app.openSettings());
+    col.querySelector('.ai-add-key').addEventListener('click', () => panel.app.openSettings());
+    panel.paintStart();
+
+    // A table this reader brought from the matcher or a chart is the one they are working on.
     const held = takeHandOff();
     if (held) {
       const whole = held.source || held;
-      this.input.value = toCSV(whole.headers, whole.rows);
-      this.renderData();
+      panel.setTable({ headers: whole.headers, rows: whole.rows }, 'your table');
     }
+    const chatId = new URLSearchParams(location.search).get('chat');
+    if (chatId) panel.openChat(chatId);
   }
 
   renderStarters() {
@@ -97,51 +108,23 @@ export class StudioHome {
     }
   }
 
-  renderData() {
-    this.suggestions.replaceChildren();
-    const raw = this.input.value.trim();
-    if (!raw) {
-      this.controls.clear();
-      this.status.textContent = 'Files are read in your browser. Supported: CSV, TSV, JSON, and Excel up to 10 MB.';
+  async renderChats() {
+    const host = $('#workspace-chats-list');
+    const chats = await listChats();
+    $('#workspace-chats-count').textContent = String(chats.length);
+    host.replaceChildren();
+    if (!chats.length) {
+      host.append(element('p', 'workspace-empty', 'No chats yet. Ask about a table and the chat is kept here.'));
       return;
     }
-    const whole = parseTable(raw);
-    if (!whole.rows.length) {
-      this.status.textContent = 'No readable rows yet. Check the first row and the separator.';
-      return;
+    for (const c of chats.slice(0, 8)) {
+      const row = element('article', 'workspace-saved-item');
+      const link = element('a', 'workspace-saved-link');
+      link.href = `studio.html?chat=${encodeURIComponent(c.id)}`;
+      link.append(element('strong', null, c.title), element('span', null, [whenSaved(c.updatedAt), ...c.tables].join(' · ')));
+      row.append(link);
+      host.append(row);
     }
-    this.controls.setTable(whole);
-    const table = this.controls.chosen();
-    // A reader who cannot find their first row should be told where it went.
-    const skipped = whole.skipped
-      ? ` Skipped ${whole.skipped} row${whole.skipped === 1 ? '' : 's'} of title above the table.` : '';
-    this.status.textContent = `${table.rows.length} rows · ${table.headers.length} of ${whole.headers.length} columns.${skipped} Choose a chart to continue.`;
-    const title = element('h3', null, 'Charts for this data');
-    const ranked = rankCharts(table);
-    const candidates = [...ranked.fits, ...ranked.partial].slice(0, 6);
-    if (!candidates.length) {
-      this.suggestions.append(title, element('p', null, 'No chart reads this table yet. Check its headers or try another shape.'));
-      return;
-    }
-    const list = element('div', 'workspace-recommendations');
-    for (const choice of candidates) {
-      const button = element('button', 'workspace-recommendation');
-      button.type = 'button';
-      const reads = choice.counted ? `Counts rows per ${choice.counted}`
-        : (choice.table ? `Uses: ${choice.table.headers.join(', ')}` : choice.def.category);
-      const unused = unusedNote(choice);
-      button.append(element('strong', null, choice.def.title), element('span', null, reads));
-      if (unused) button.append(element('span', 'workspace-unused', unused));
-      button.addEventListener('click', () => {
-        if (!handOff(choice.table || table, null, whole)) {
-          this.status.textContent = 'This browser could not store the table. Try a smaller file or enable browser storage.';
-          return;
-        }
-        location.href = `studio.html?chart=${encodeURIComponent(choice.def.id)}`;
-      });
-      list.append(button);
-    }
-    this.suggestions.append(title, list);
   }
 
   renderSaved() {

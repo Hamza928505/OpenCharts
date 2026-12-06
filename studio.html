@@ -43,19 +43,28 @@
 
   <main class="workspace">
     <div class="workspace-head">
-      <div><h1 class="display">Your next chart starts here.</h1><p class="lede">Bring a table, begin with an example, or pick up a chart you saved.</p></div>
-      <div class="workspace-head-actions"><a class="btn" href="studio.html?chart=bar-vertical&amp;ai=1"><span aria-hidden="true">✦</span> Ask AI</a><a class="btn btn-primary" href="index.html#library">Browse every chart <span aria-hidden="true">↗</span></a></div>
+      <div><h1 class="display">Your next chart starts here.</h1><p class="lede">Bring a table and ask for a chart, begin with an example, or pick up a chart you saved.</p></div>
+      <div class="workspace-head-actions"><a class="btn btn-primary" href="index.html#library">Browse every chart <span aria-hidden="true">↗</span></a></div>
     </div>
 
     <div class="workspace-grid">
-      <section class="workspace-data" aria-labelledby="data-title">
-        <div class="workspace-section-title"><h2 id="data-title">Work with your data</h2><span>On this browser</span></div>
-        <p>Paste a table or open a file. We’ll show charts that can read its columns.</p>
-        <label class="workspace-label" for="workspace-paste">Paste CSV, TSV, or JSON</label>
-        <textarea id="workspace-paste" rows="7" spellcheck="false" placeholder="quarter,sales&#10;Q1,520&#10;Q2,680&#10;Q3,590"></textarea>
-        <div class="workspace-data-actions"><label class="btn btn-primary workspace-file-label">Open a file<input id="workspace-file" class="workspace-file-input" type="file" accept=".csv,.tsv,.txt,.json,.xlsx,.xlsm"></label><button class="btn" id="workspace-clear" type="button">Clear data</button></div>
-        <p id="workspace-data-status" role="status">Files are read in your browser. Supported: CSV, TSV, JSON, and Excel up to 10 MB.</p>
-        <div id="workspace-suggestions" aria-live="polite"></div>
+      <!-- The same chat as the editor's AI column, found by class: this page
+           also holds the editor's markup, so it carries no ids of its own. -->
+      <section class="workspace-chat" id="workspace-chat" aria-labelledby="chat-title">
+        <div class="ai-col-head">
+          <h2 class="ai-col-title" id="chat-title">Ask about your data</h2>
+          <button class="btn btn-sm btn-ghost ai-history-btn" type="button" aria-pressed="false"
+                  title="Your chats, kept in this browser">History</button>
+          <button class="btn btn-sm btn-ghost ai-col-btn ai-settings-btn" type="button"
+                  title="AI settings: provider, key and model" aria-label="AI settings">⚙&#xFE0E;</button>
+        </div>
+        <div class="ai-col-body">
+          <div class="ai-start">
+            <p class="ai-start-title">Add your key to start</p>
+            <p class="ai-start-text">Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans. Without one, attach a table and pick a suggested chart.</p>
+            <button class="btn btn-sm btn-primary ai-add-key" type="button">Add a key</button>
+          </div>
+        </div>
       </section>
 
       <div class="workspace-side">
@@ -71,6 +80,12 @@
           <div class="workspace-saved-tools"><button class="btn btn-sm" id="workspace-export" type="button">Export all</button><label class="btn btn-sm workspace-file-label">Import charts<input id="workspace-import" class="workspace-file-input" type="file" accept="application/json,.json"></label></div>
           <p id="workspace-saved-status" class="workspace-saved-status" role="status"></p>
           <div id="workspace-saved-list"></div>
+        </section>
+
+        <section class="workspace-chats" aria-labelledby="chats-title">
+          <div class="workspace-section-title"><h2 id="chats-title">Your chats</h2><span id="workspace-chats-count"></span></div>
+          <p>Kept in this browser with their tables. Open one to carry on.</p>
+          <div id="workspace-chats-list"></div>
         </section>
       </div>
     </div>
@@ -228,7 +243,7 @@
   <aside class="ai-col" id="ai-col" aria-label="Ask AI">
     <div class="ai-col-head">
       <span class="ai-col-title">Ask AI</span>
-      <button class="btn btn-sm btn-ghost" id="ai-history" type="button" aria-pressed="false"
+      <button class="btn btn-sm btn-ghost ai-history-btn" id="ai-history" type="button" aria-pressed="false"
               title="Your chats, kept in this browser">History</button>
       <button class="btn btn-sm btn-ghost ai-col-btn" id="btn-ai-settings" type="button"
               title="AI settings: provider, key and model" aria-label="AI settings">⚙&#xFE0E;</button>
@@ -239,7 +254,7 @@
       <div class="ai-start">
         <p class="ai-start-title" id="ai-start-title">Add your key to start</p>
         <p class="ai-start-text" id="ai-start-text">Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.</p>
-        <button class="btn btn-sm btn-primary" id="ai-add-key" type="button">Add a key</button>
+        <button class="btn btn-sm btn-primary ai-add-key" id="ai-add-key" type="button">Add a key</button>
       </div>
     </div>
   </aside>

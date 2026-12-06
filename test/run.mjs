@@ -4062,9 +4062,35 @@ const aiEmbed = await page.evaluate(() => ({
 }));
 check(!aiEmbed.ai && aiEmbed.shown === 'none', 'an embed never shows it, remembered or asked for', JSON.stringify(aiEmbed));
 
+// The workspace page is the chat: the same panel as the editor's column, and it works with no key.
 await page.goto(`${base}/studio.html`, { waitUntil: 'networkidle' });
-check(await page.locator('.workspace-head a[href*="ai=1"]').count() === 1,
-  'the workspace page has a way in');
+const ws = await page.evaluate(() => {
+  const seen = new Set();
+  const twice = [];
+  for (const e of document.querySelectorAll('[id]')) { if (seen.has(e.id)) twice.push(e.id); seen.add(e.id); }
+  return {
+    chat: !!document.querySelector('#workspace-chat .ai-compose #ai-input'),
+    paste: !!document.querySelector('#workspace-paste'),
+    asks: [...document.querySelectorAll('#workspace-chat .ai-chip')].map((c) => c.textContent),
+    start: document.querySelector('#workspace-chat .ai-start-title').textContent,
+    twice,
+  };
+});
+check(ws.chat && !ws.paste && ws.start === 'Add your key to start', 'the workspace page holds the chat, not a paste box', JSON.stringify(ws));
+check(!ws.twice.length, 'and no id is used twice on the page, with both panels in it', ws.twice.join(', '));
+check(ws.asks.length === 3, 'with no table yet, it offers questions to start from', JSON.stringify(ws.asks));
+await page.setInputFiles('#ai-file', { name: 'planets.csv', mimeType: 'text/csv', buffer: Buffer.from('region,revenue\nNamek,911\nVegeta,412\nEarth,300\n') });
+await page.waitForSelector('#workspace-chat .ai-chip strong');
+const wsChips = await page.evaluate(() => [...document.querySelectorAll('#workspace-chat .ai-chip strong')].map((s) => s.textContent));
+check(wsChips.length >= 2, 'a table brings chart suggestions worked out from it', JSON.stringify(wsChips));
+await page.setViewportSize({ width: 390, height: 844 });
+check(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'and the page does not scroll sideways on a phone');
+await page.setViewportSize({ width: 1280, height: 900 });
+await Promise.all([page.waitForURL(/studio\.html\?chart=/), page.click('#workspace-chat .ai-chip')]);
+await page.waitForFunction(() => window.openCharts && window.openCharts.spec);
+const wsOpened = await page.evaluate(() => JSON.stringify(window.openCharts.spec));
+check(/Namek/.test(wsOpened), "with no key, a suggestion opens that chart on the reader's own rows", wsOpened.slice(0, 120));
+await page.evaluate(async () => (await import('/js/studio/DataMatch.js')).clearHandOff());
 
 await page.evaluate(() => ['opencharts.ai-open', 'opencharts.ai-w'].forEach((k) => localStorage.removeItem(k)));
 await page.setViewportSize({ width: 1280, height: 900 });
@@ -6980,6 +7006,27 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   });
   check(!kept.key && kept.table, 'a chat keeps its table and never the API key', JSON.stringify(kept));
   check(kept.count === kept.limit && !kept.first && kept.last, `past ${kept.limit} chats the oldest goes, never the one just saved`, JSON.stringify(kept));
+  // Asked on the workspace page, the chart opens in the editor once the request is over, with the conversation beside it.
+  await chatPage.goto(`${base}/studio.html`, { waitUntil: 'networkidle' });
+  await chatPage.evaluate(async () => {
+    const K = await import('/js/studio/ai.js');
+    K.saveSettings({ provider: 'groq' });
+    K.setModel('groq', 'openai/gpt-oss-120b');
+    K.setKey('groq', 'gsk-chat', false);
+  });
+  await chatPage.setInputFiles('#ai-file', { name: 'sales.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await chatPage.waitForSelector('#workspace-chat .ai-chip strong');
+  await chatPage.fill('#ai-input', 'revenue by region as bars');
+  await Promise.all([chatPage.waitForURL(/studio\.html\?saved=[^&]+&chat=/, { timeout: 15000 }), chatPage.press('#ai-input', 'Enter')]);
+  await chatPage.waitForSelector('#ai-col .ai-log .ai-card', { timeout: 10000 });
+  const handed = await chatPage.evaluate(() => ({
+    chart: window.openCharts.def.id,
+    user: document.querySelector('#ai-col .ai-msg-user')?.textContent,
+    ai: document.body.dataset.ai,
+    attached: document.querySelector('#ai-col .ai-attached-name')?.textContent,
+  }));
+  check(handed.chart === 'bar-vertical' && handed.user === 'revenue by region as bars' && handed.ai === 'open' && handed.attached === 'sales.csv',
+    'a chart asked for on the workspace opens in the editor, the conversation and its table beside it', JSON.stringify(handed));
   await chatPage.evaluate(() => indexedDB.deleteDatabase('opencharts'));
 
   check(!chatErrors.length, 'nothing threw in the conversation', chatErrors.slice(0, 2).join(' | '));

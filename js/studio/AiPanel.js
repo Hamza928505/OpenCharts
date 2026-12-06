@@ -26,7 +26,8 @@
  */
 import { chat, AiError, providerById } from './ai-providers.js';
 import { currentConfig } from './ai.js';
-import { TOOLS, runTool } from './ai-tools.js';
+import { TOOLS, runTool, suggestFor } from './ai-tools.js';
+import { handOff } from './DataMatch.js';
 import { systemPrompt } from './ai-prompt.js';
 import { createTimeline, replayRun } from './ai-timeline.js';
 import { parseTable, looksLikeTable } from './dataio.js';
@@ -140,8 +141,11 @@ export class AiPanel {
   constructor(col, app) {
     this.app = app;
     this.col = col;
-    this.body = col.querySelector('#ai-col-body');
+    // By class, not id: the workspace page holds a second panel beside the editor's markup.
+    this.body = col.querySelector('.ai-col-body');
     this.start = col.querySelector('.ai-start');
+    /** Called with the panel when a request has ended and the chat is kept. */
+    this.onRunEnd = null;
     this.log = el('div', 'ai-log');
     this.log.setAttribute('role', 'log');
     this.log.setAttribute('aria-label', 'Conversation');
@@ -155,9 +159,80 @@ export class AiPanel {
     this.table = null;
     this.told = '';
     this.ctrl = null;
-    this.historyBtn = col.querySelector('#ai-history');
+    this.historyBtn = col.querySelector('.ai-history-btn');
     this.historyBtn?.addEventListener('click', () => this.toggleHistory());
     this._buildCompose();
+    this._paintChips();
+  }
+
+  /** Whether a request can be sent: a provider that this page can reach, and its key. */
+  _ready() {
+    const c = currentConfig();
+    const p = providerById(c.provider);
+    return !!p && !p.unavailable && (p.keyless || !!c.key);
+  }
+
+  /** What the panel says before there is a conversation in it. */
+  paintStart() {
+    if (!this.start) return;
+    const cfg = currentConfig();
+    const p = providerById(cfg.provider);
+    const ready = this._ready();
+    const open = !!this.app.current().def;
+    const set = (cls, text) => { const n = this.start.querySelector(cls); if (n) n.textContent = text; };
+    set('.ai-start-title', ready ? `Using ${p.name}` : 'Add your key to start');
+    set('.ai-start-text', ready
+      ? `${cfg.model ? `Model: ${cfg.model}. ` : ''}Attach a file, paste a table or give a link to one, and say what you want to see.${open ? ' Without one it works on the open chart\'s data.' : ''}`
+      : `Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.${open ? '' : ' Without one, attach a table and pick a suggested chart.'}`);
+    set('.ai-add-key', ready ? 'Change provider or key' : 'Add a key');
+    this._paintChips();
+  }
+
+  /**
+   * Suggestions under the attached table, worked out here from the table: the
+   * same ones the model's overview starts from. With a key a chip asks for
+   * that chart; without one it opens the chart on the table, as the matcher
+   * does. With no table, a few questions to start from. Gone once the chat
+   * has begun.
+   */
+  _paintChips() {
+    const box = this.chips;
+    if (!box) return;
+    box.textContent = '';
+    box.hidden = this.items.length > 0;
+    if (box.hidden) return;
+    if (!this.table) {
+      for (const q of ['Which chart fits my data?', 'Show how it changes over time', 'Compare the totals by category']) {
+        const b = button('ai-chip ai-chip-ask', q);
+        b.addEventListener('click', () => { this.input.value = q; this.focus(); });
+        box.append(b);
+      }
+      return;
+    }
+    let picks = [];
+    try { picks = suggestFor(this.table, '', 4).suggestions; } catch { picks = []; }
+    for (const s of picks) {
+      const cols = s.reads || this.table.headers.slice(0, 3);
+      const b = button('ai-chip');
+      b.append(el('strong', '', s.title), el('span', '', cols.join(', ')));
+      b.title = s.why || '';
+      b.addEventListener('click', () => this._suggest(s, cols));
+      box.append(b);
+    }
+  }
+
+  _suggest(s, cols) {
+    if (this._ready()) {
+      this.input.value = `Make a ${s.title} of ${cols.join(', ')}.`;
+      this.send();
+      return;
+    }
+    // No key, nothing to ask: the chart opens on the table, the way a gallery tile hands one over.
+    if (!handOff(s.table || this.table, null, this.table)) {
+      this.say('error', 'This browser could not store the table to open the chart. Try a smaller file.');
+      return;
+    }
+    location.href = `studio.html?chart=${encodeURIComponent(s.chart)}`;
   }
 
   /* ── the box at the bottom ─────────────────────────────────────────────── */
@@ -184,7 +259,9 @@ export class AiPanel {
     const send = this.sendBtn = button('btn btn-sm btn-primary ai-send', 'Send', 'submit');
     send.id = 'ai-send';
     bar.append(attach, file, fresh, el('span', 'ai-compose-gap'), send);
-    form.append(this.attached, input, bar);
+    this.chips = el('div', 'ai-chips');
+    this.chips.setAttribute('aria-label', 'Suggestions');
+    form.append(this.attached, this.chips, input, bar);
     this.col.append(form);
 
     form.addEventListener('submit', (e) => { e.preventDefault(); this.send(); });
@@ -256,12 +333,16 @@ export class AiPanel {
     drop.setAttribute('aria-label', `Remove ${source}`);
     drop.addEventListener('click', () => this._dropTable());
     box.append(drop);
+    this._paintChips();
   }
 
   _dropTable() {
+    const had = !!this.table;
     this.table = null;
     this.attached.hidden = true;
     this.attached.textContent = '';
+    this._paintChips();
+    if (had) this.onDropTable?.();
   }
 
   /** The table the model works on: the attached one, or the open chart's data. */
@@ -378,6 +459,7 @@ export class AiPanel {
     this.log.textContent = '';
     this._showHistory(false);
     if (this.start) this.start.hidden = false;
+    this._paintChips();
   }
 
   /* ── kept chats ────────────────────────────────────────────────────────── */
@@ -417,6 +499,7 @@ export class AiPanel {
     else this._dropTable();
     for (const item of c.items) this._draw(item, false);
     this.items = c.items;
+    this._paintChips();
     return true;
   }
 
@@ -476,17 +559,16 @@ export class AiPanel {
     if (this.ctrl) { this.ctrl.abort(); return; }
     const text = this.input.value.trim();
     if (!text) return;
-    let cfg = currentConfig();
-    const ready = (c) => { const p = providerById(c.provider); return !!p && !p.unavailable && (p.keyless || !!c.key); };
-    if (!ready(cfg)) {
+    if (!this._ready()) {
       await this.app.openSettings();
-      cfg = currentConfig();
-      if (!ready(cfg)) return;
+      if (!this._ready()) return;
     }
+    const cfg = currentConfig();
     this.input.value = '';
     this._showHistory(false);
     this.chatId ||= newChatId();
     this.say('user', text);
+    this._paintChips();
     await this.run(text, cfg);
   }
 
@@ -598,7 +680,10 @@ export class AiPanel {
       if (this.ctrl === ctrl) this.ctrl = null;
       this._busy(!!this.ctrl);
       // Kept whatever the outcome, unless the reader has moved to another chat meanwhile.
-      if (this.chatId === chatId) await this._save();
+      if (this.chatId === chatId) {
+        await this._save();
+        this.onRunEnd?.(this);
+      }
     }
   }
 

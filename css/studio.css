@@ -911,7 +911,6 @@ img, canvas, svg { max-width: 100%; display: block; }
   font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.workspace-unused { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); overflow-wrap: anywhere; }
 
 /* Which sheet and which columns: the reader's to choose, so never folded away. */
 .table-controls { display: flex; flex-direction: column; gap: .6rem; margin: .8rem 0; min-width: 0; }
@@ -2728,6 +2727,19 @@ input[type="range"]::-moz-range-thumb {
 .ai-card-kind { grid-column: 1; font-size: 12px; color: var(--ink-soft); }
 .ai-card-id { grid-column: 1; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
 .ai-card .btn { grid-column: 2; grid-row: 1 / span 3; }
+
+/* Suggestions above the box: charts for the attached table, or questions to start from. */
+.ai-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ai-chips[hidden], .ai-chips:empty { display: none; }
+.ai-chip {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: .05rem; max-width: 100%;
+  padding: .35rem .6rem; border: 1px solid var(--rule); border-radius: var(--r);
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.35;
+  text-align: left; cursor: pointer;
+}
+.ai-chip:hover { border-color: var(--accent); background: var(--accent-wash); }
+.ai-chip strong { font-weight: 600; }
+.ai-chip span { color: var(--ink-soft); overflow-wrap: anywhere; }
 
 /* Kept chats, shown in place of the conversation until one is chosen. */
 .ai-history[hidden], .ai-log[hidden] { display: none; }
