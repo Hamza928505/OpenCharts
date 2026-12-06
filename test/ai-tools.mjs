@@ -347,4 +347,17 @@ assert.deepEqual(themes.holds.first.map((r) => r[1]), ['2', '2', '2'], 'six answ
   }
 }
 
+// A map needs its coordinates named: two columns of small numbers fit their range by chance.
+{
+  const mapsIn = (text) => Object.values(json(call('table_overview', {}, { table: parseTable(text, true), source: 't' })).readable).flat()
+    .filter((id) => ['city-map', 'flow-map', 'proportional-symbol-map'].includes(id));
+  const rain = 'date,rain,forecast,other' + [...Array(12)].map((_, i) => `\n2000-01-${String(i + 1).padStart(2, '0')},${i * 3},${i * 2 + 1},${30 - i}`).join('');
+  assert.deepEqual(mapsIn(rain), [], 'a rainfall table is no map');
+  assert.deepEqual(mapsIn('city,lon,lat,people\nAmman,35.93,31.95,4300\nIrbid,35.85,32.55,1180\nAqaba,35.00,29.53,190').sort(),
+    ['city-map', 'flow-map', 'proportional-symbol-map'], 'cities with lon and lat are');
+  assert.equal(mapsIn('city,Longitude (deg),Latitude (deg),people\nAmman,35.93,31.95,4300\nIrbid,35.85,32.55,1180').length, 3, 'named in other words too');
+  const swapped = call('create_chart', { chart: 'city-map', title: 'x' }, { table: parseTable('city,lat,lon,people\nAmman,31.95,35.93,4300\nIrbid,32.55,35.85,1180', true) });
+  assert.match(swapped.content, /"lat" comes before "lon", and a map reads longitude first/);
+}
+
 console.log(`AI tools: ${TOOLS.length} tools, the totals are the file's, ${errs.length} mistakes and ${refused.length} edits refused with a reason, a ${prompt.length}-char prompt.`);

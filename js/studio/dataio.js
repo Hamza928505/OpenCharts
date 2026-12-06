@@ -618,7 +618,18 @@ export function toCSV(headers, rows) {
 const colourAt = (i, existing) => (existing && existing[i] && existing[i].color)
   || PALETTE[i % PALETTE.length];
 
-export const SHAPES = {
+export /**
+ * Whether a heading names a longitude or a latitude, by its words, as the
+ * profiler reads one (`geoOf` in profile.js). `long` counts only alone, or a
+ * `long_term_rate` would be a coordinate.
+ */
+const LON_WORDS = new Set(['lon', 'lng', 'longitude']);
+const LAT_WORDS = new Set(['lat', 'latitude']);
+const headingWords = (h) => String(h ?? '').toLowerCase().match(/[a-z]+/g) || [];
+const namesLon = (h) => headingWords(h).some((w) => LON_WORDS.has(w)) || /^\s*long\.?\s*$/i.test(String(h ?? ''));
+const namesLat = (h) => headingWords(h).some((w) => LAT_WORDS.has(w));
+
+const SHAPES = {
   /**
    * label + one column per series → { labels, series:[{label,color,data}] }
    * The most common shape by far.
@@ -982,6 +993,16 @@ export const SHAPES = {
   places(table, spec, opts = {}) {
     const { rows } = table;
     if (!rows.length) return null;
+    // Any two columns of small numbers sit inside a coordinate's range: rain in
+    // millimetres put a rainfall table on four maps. So on a map (the charts
+    // with a city picker; the Voronoi reads plain x and y), a table with a
+    // header row has to name its coordinates.
+    const [, lonHead, latHead] = table.headers || [];
+    if (opts.picker === 'cities' && table.hadHeader !== false && latHead != null && !(namesLon(lonHead) && namesLat(latHead))) {
+      throw new Error(namesLat(lonHead) && namesLon(latHead)
+        ? `"${lonHead}" comes before "${latHead}", and a map reads longitude first. Swap those two columns.`
+        : `a map reads longitude and latitude, and "${lonHead}" and "${latHead}" are not named as coordinates. Name them lon and lat if they are.`);
+    }
     const places = rows
       .filter((r) => r[0])
       .map((r) => ({
