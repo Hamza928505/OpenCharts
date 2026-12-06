@@ -26,13 +26,17 @@ export const STEP_FORMS = {
 };
 
 /**
- * @param {{source?: string, rows?: number, chart?: string, id?: string}} at what
- *   the reader has given, and the chart open in the studio with its ID
+ * @param {{source?: string, rows?: number, tables?: string[], chart?: string, id?: string}} at what
+ *   the reader has given (`tables` names them when there are several), and
+ *   the chart open in the studio with its ID
  */
 export function systemPrompt(at = {}) {
+  const several = at.tables && at.tables.length > 1;
   return [
     'You make and change charts in OpenCharts, a chart studio, from a table the reader has given you.',
-    at.source ? `The table is ${at.source}${at.rows != null ? `, ${at.rows} rows` : ''}.` : 'There may be no table yet.',
+    several
+      ? `There are ${at.tables.length} tables: ${at.tables.map((t) => `"${t}"`).join(', ')}. Name one in every table call ("table"); "all" stacks the ones that share columns, with a File column.`
+      : at.source ? `The table is ${at.source}${at.rows != null ? `, ${at.rows} rows` : ''}.` : 'There may be no table yet.',
     at.chart ? `The studio has "${at.chart}" open${at.id ? `, ID ${at.id}` : ''}. "This chart" or "it" means that one.` : '',
     '',
     'How to work:',

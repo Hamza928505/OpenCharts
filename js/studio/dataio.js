@@ -519,6 +519,40 @@ export function parseTable(text, expected) {
 }
 
 /**
+ * Several tables as one, with a first column naming the table each row came
+ * from (`label`: `Sheet` for a workbook's sheets, `File` for a chat's files).
+ *
+ * Columns are matched by heading rather than position, so a table with one
+ * more column than the rest, or the same ones in another order, still lines
+ * up; a cell a table has no column for stays blank. The label takes a number
+ * when a table already has a column of that name.
+ *
+ * @param {{name: string, headers: string[], rows: string[][]}[]} list
+ * @returns {{headers: string[], rows: string[][]}}
+ */
+export function stackTables(list, label) {
+  const headers = [];
+  const rows = [];
+  for (const t of list) {
+    const at = t.headers.map((h) => {
+      const name = String(h).trim();
+      let i = headers.indexOf(name);
+      if (i < 0) i = headers.push(name) - 1;
+      return i;
+    });
+    for (const row of t.rows) {
+      const out = [t.name];
+      row.forEach((cell, c) => { if (at[c] != null) out[at[c] + 1] = cell; });
+      rows.push(out);
+    }
+  }
+  let name = label;
+  for (let n = 2; headers.includes(name); n++) name = `${label} ${n}`;
+  const all = [name, ...headers];
+  return { headers: all, rows: rows.map((r) => Array.from({ length: all.length }, (_, c) => r[c] ?? '')) };
+}
+
+/**
  * The same table turned ninety degrees: each row becomes a column, headed by
  * its first cell, and the header row becomes the first column.
  *

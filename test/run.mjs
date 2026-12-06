@@ -4083,6 +4083,16 @@ await page.setInputFiles('#ai-file', { name: 'planets.csv', mimeType: 'text/csv'
 await page.waitForSelector('#workspace-chat .ai-chip strong');
 const wsChips = await page.evaluate(() => [...document.querySelectorAll('#workspace-chat .ai-chip strong')].map((s) => s.textContent));
 check(wsChips.length >= 2, 'a table brings chart suggestions worked out from it', JSON.stringify(wsChips));
+await page.setInputFiles('#ai-file', [
+  { name: 'jan.csv', mimeType: 'text/csv', buffer: Buffer.from('region,sales\nNorth,10\nSouth,20\n') },
+  { name: 'feb.csv', mimeType: 'text/csv', buffer: Buffer.from('region,sales\nNorth,30\nSouth,5\n') },
+]);
+await page.waitForFunction(() => document.querySelectorAll('#workspace-chat .ai-attached').length === 3);
+const several = await page.evaluate(() => [...document.querySelectorAll('#workspace-chat .ai-attached-name')].map((n) => n.textContent));
+check(JSON.stringify(several) === '["planets.csv","jan.csv","feb.csv"]', 'several files attach at once, each its own table', JSON.stringify(several));
+await page.click('#workspace-chat .ai-attached-x[aria-label="Remove jan.csv"]');
+await page.click('#workspace-chat .ai-attached-x[aria-label="Remove feb.csv"]');
+check(await page.locator('#workspace-chat .ai-attached').count() === 1, 'and each can be removed on its own');
 await page.setViewportSize({ width: 390, height: 844 });
 check(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'and the page does not scroll sideways on a phone');
 await page.setViewportSize({ width: 1280, height: 900 });
@@ -6706,11 +6716,12 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     if (/nonsense/.test(lastUser)) {
       return [reply('', [['create_chart', { chart: 'no-such-chart', title: 'Nothing' }]]), reply('I could not make that chart.')][after];
     }
-    if (/link/.test(lastUser)) return [reply('', [bars]), reply('Done.')][after];
+    // With several tables a model names the one it means, as the link's is here.
+    if (/link/.test(lastUser)) return [reply('', [['create_chart', { ...bars[1], table: 'sales.csv from data.example' }]]), reply('Done.')][after];
     if (/by kind/.test(lastUser)) {
       const kinds = [{ name: 'Programming', values: ['JavaScript', 'Python'] }, { name: 'Data', values: ['SQL', 'Excel'] }, { name: 'Soft skills', values: ['Communication', 'Teamwork'] }];
-      return [reply('', [['list_values', { column: 'skill' }]]),
-        reply('', [['create_chart', { chart: 'bar-vertical', title: 'Skills by kind', recipe: { steps: [{ categorize: 'skill', into: 'kind', groups: kinds }, { group: 'kind', agg: 'count' }] } }]]),
+      return [reply('', [['list_values', { column: 'skill', table: 'the pasted table' }]]),
+        reply('', [['create_chart', { chart: 'bar-vertical', title: 'Skills by kind', table: 'the pasted table', recipe: { steps: [{ categorize: 'skill', into: 'kind', groups: kinds }, { group: 'kind', agg: 'count' }] } }]]),
         reply('Three kinds. The kinds are mine; the counts are your rows.')][after];
     }
     return reply('OK');
@@ -6833,11 +6844,11 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   await chatPage.waitForFunction(() => document.querySelectorAll('.ai-run').length === 3 && document.querySelector('#ai-send').textContent === 'Send', null, { timeout: 15000 });
   const link = await chatPage.evaluate(() => ({
     steps: [...[...document.querySelectorAll('.ai-run')].at(-1).querySelectorAll('.ai-step-title')].map((s) => s.textContent),
-    attached: document.querySelector('.ai-attached-name').textContent,
+    attached: [...document.querySelectorAll('.ai-attached-name')].map((n) => n.textContent),
     values: window.openCharts.spec.series.map((s) => s.data),
     cards: document.querySelectorAll('.ai-card').length,
   }));
-  check(linkReads === 1 && link.steps[0] === 'Loaded sales.csv from data.example' && link.attached === 'sales.csv from data.example',
+  check(linkReads === 1 && link.steps[0] === 'Loaded sales.csv from data.example' && JSON.stringify(link.attached) === '["sales.csv","sales.csv from data.example"]',
     'a link the reader wrote is read once, by the page, and said', JSON.stringify(link.steps));
   check(JSON.stringify(link.values) === '[[42,8]]' && link.cards === 2, 'and charted from its own rows');
   check(!strays.length, 'an address inside a cell is never fetched', strays.join());
@@ -6877,8 +6888,8 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   await chatPage.press('#ai-input', 'Enter');
   await chatPage.waitForFunction(() => document.querySelector('#ai-send').textContent === 'Send' && document.querySelectorAll('.ai-run').length === 1, null, { timeout: 10000 });
   const after = sent.at(-1).messages;
-  check(after.length === 2 && after[1].role === 'user' && /^\[Table: sales\.csv from data\.example/.test(after[1].content),
-    'a new chat sends none of the old one, and tells the model the table again', JSON.stringify(after.map((m) => m.role)));
+  check(after.length === 2 && after[1].role === 'user' && /^\[Tables: sales\.csv, 5 rows.*; sales\.csv from data\.example/.test(after[1].content),
+    'a new chat sends none of the old one, and tells the model the tables again', JSON.stringify(after.map((m) => m.role)));
 
   // A table pasted into the box is attached, not sent as a message.
   const pasted = await chatPage.evaluate(() => {
@@ -6887,7 +6898,7 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     const data = new DataTransfer();
     data.setData('text/plain', 'city,people\nOslo,700\nBergen,290\nTromso,77\n');
     input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-    return { name: document.querySelector('.ai-attached-name').textContent, size: document.querySelector('.ai-attached-size').textContent, box: input.value };
+    return { name: [...document.querySelectorAll('.ai-attached-name')].at(-1).textContent, size: [...document.querySelectorAll('.ai-attached-size')].at(-1).textContent, box: input.value };
   });
   check(pasted.name === 'the pasted table' && pasted.size === '3 rows × 2 columns' && pasted.box === '', 'a pasted table is attached, not typed', JSON.stringify(pasted));
 
@@ -6968,13 +6979,13 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     user: [...document.querySelectorAll('.ai-log .ai-msg-user')].map((m) => m.textContent),
     steps: [...document.querySelectorAll('.ai-log .ai-step-title')].map((s) => s.textContent),
     card: document.querySelector('.ai-log .ai-card-kind')?.textContent,
-    attached: document.querySelector('.ai-attached-name')?.textContent,
+    attached: [...document.querySelectorAll('.ai-attached-name')].map((n) => n.textContent),
     orb: !!document.querySelector('.ai-log .ai-orb-slot svg'),
     historyShown: !document.querySelector('.ai-history').hidden,
   }));
   check(reopenedChat.user[0] === 'revenue by region as bars' && reopenedChat.steps.includes('Looked at the table') && reopenedChat.card === 'Vertical Bar'
-    && !!reopenedChat.attached && !reopenedChat.orb && !reopenedChat.historyShown,
-  'a kept chat reopens with its messages, steps, charts and table, drawn still', JSON.stringify(reopenedChat));
+    && reopenedChat.attached.length === 2 && !reopenedChat.orb && !reopenedChat.historyShown,
+  'a kept chat reopens with its messages, steps, charts and both its tables, drawn still', JSON.stringify(reopenedChat));
   await chatPage.evaluate(async () => {
     const K = await import('/js/studio/ai.js');
     K.saveSettings({ provider: 'groq' });

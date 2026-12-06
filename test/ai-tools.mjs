@@ -326,4 +326,25 @@ const themes = json(call('create_chart', { chart: 'bar-vertical', title: 'Feedba
 assert.deepEqual(themes.holds.first.map((r) => r[1]), ['2', '2', '2'], 'six answers in three themes');
 }
 
+// Several tables: a call names one, and "all" stacks the ones that share columns.
+{
+  const jan = { headers: ['region', 'sales'], rows: [['North', '10'], ['South', '20']] };
+  const feb = { headers: ['region', 'sales'], rows: [['North', '30'], ['South', '5']] };
+  const two = { tables: [{ name: 'jan.csv', table: jan }, { name: 'feb.csv', table: feb }] };
+  const unnamed = call('create_chart', { chart: 'bar-vertical', title: 'x' }, two);
+  assert.equal(unnamed.isError, true);
+  assert.match(unnamed.content, /There are 2 tables: "jan.csv", "feb.csv"/);
+  const glance = json(call('table_overview', {}, two));
+  assert.deepEqual(glance.tables.map((t) => t.name), ['jan.csv', 'feb.csv'], 'an overview without a name lists the tables');
+  assert.deepEqual(glance.shared, ['region', 'sales']);
+  assert.deepEqual(json(call('create_chart', { chart: 'bar-vertical', title: 'Feb', table: 'feb.csv' }, two)).holds.first[0], ['North', '30']);
+  assert.match(call('read_rows', { offset: 0, table: 'mar.csv' }, two).content, /There is no table "mar.csv". The tables are "jan.csv", "feb.csv"/);
+  const stacked = json(call('create_chart', { chart: 'bar-vertical', title: 'By file', table: 'all',
+    recipe: { steps: [{ group: 'File', agg: 'sum', values: ['sales'] }] } }, two));
+  assert.deepEqual(Object.fromEntries(stacked.holds.first.map(([k, n]) => [k, Number(n)])), { 'jan.csv': 30, 'feb.csv': 35 }, 'stacked, each file totals its own rows');
+  for (const t of ['table_overview', 'read_rows', 'list_values', 'create_chart', 'reshape_chart']) {
+    assert.ok(TOOLS.find((x) => x.name === t).schema.properties.table, `${t} declares table`);
+  }
+}
+
 console.log(`AI tools: ${TOOLS.length} tools, the totals are the file's, ${errs.length} mistakes and ${refused.length} edits refused with a reason, a ${prompt.length}-char prompt.`);

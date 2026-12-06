@@ -22,7 +22,7 @@
  * Inputs are checked against their schema here, not trusted: a free model
  * sends whatever it sends, and a tolerant parser can hand over half an input.
  */
-import { parseTable, applyData, expectedFormat } from './dataio.js';
+import { parseTable, applyData, expectedFormat, stackTables } from './dataio.js';
 import { profileTable } from './profile.js';
 import { rankCharts } from './DataMatch.js';
 import { recommendCharts, summarise } from './recommend.js';
@@ -115,20 +115,23 @@ const hex = (v) => {
   return s.length === 4 ? `#${[...s.slice(1)].map((c) => c + c).join('')}` : s;
 };
 
+/** The table a call works on, where the reader attached several. */
+const TABLE_ARG = str('Which table, by name, when there are several; "all" stacks the ones that share columns, with a File column first.');
+
 export const TOOLS = [
   {
     name: 'table_overview',
     description: 'Describe the reader\'s table: each column\'s type and role, problems found, the charts that can read it, '
       + 'suggested charts with their reasons and cautions, aggregated views with the recipe that draws each, '
       + `and the first rows (up to ${SAMPLE_ROWS}). Call it once before making a chart.`,
-    schema: { type: 'object', properties: {} },
+    schema: { type: 'object', properties: { table: TABLE_ARG } },
   },
   {
     name: 'read_rows',
     description: `Read more rows of the reader's table, up to ${MAX_READ} at a time, counting from 0.`,
     schema: {
       type: 'object',
-      properties: { offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: MAX_READ } },
+      properties: { offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: MAX_READ }, table: TABLE_ARG },
       required: ['offset'],
     },
   },
@@ -138,7 +141,7 @@ export const TOOLS = [
       + 'Call it before a categorize step, which needs every value in a group.',
     schema: {
       type: 'object',
-      properties: { column: str('The column, named as the table spells it.'), offset: { type: 'integer', minimum: 0 } },
+      properties: { column: str('The column, named as the table spells it.'), offset: { type: 'integer', minimum: 0 }, table: TABLE_ARG },
       required: ['column'],
     },
   },
@@ -154,6 +157,7 @@ export const TOOLS = [
         title: str('The chart\'s title: what it shows, in the reader\'s words.'),
         subtitle: str('Optional: the unit, or how to read it.'),
         recipe: RECIPE_SCHEMA,
+        table: TABLE_ARG,
       },
       required: ['chart', 'title'],
     },
@@ -213,7 +217,7 @@ export const TOOLS = [
     name: 'reshape_chart',
     description: 'Rebuild the open chart\'s data from the reader\'s table with a new recipe, keeping its type, look, caption and ID: '
       + '"top 5 only", "by month instead", "only 2024". Returns what it now holds.',
-    schema: { type: 'object', properties: { recipe: RECIPE_SCHEMA }, required: ['recipe'] },
+    schema: { type: 'object', properties: { recipe: RECIPE_SCHEMA, table: TABLE_ARG }, required: ['recipe'] },
   },
 ];
 
@@ -566,6 +570,43 @@ export function editChart({ def, spec }, { set = [], caption, colors = [] }) {
 }
 
 /**
+ * The table a call works on. `ctx.tables` is every table the reader attached,
+ * `[{ name, table }]`; a context with one `table` is the same with one entry.
+ * One table needs no name. Several do, or the call fails naming them; `"all"`
+ * stacks them by heading with a `File` column first, which is how files that
+ * share columns (January, February) become one table.
+ *
+ * @returns {{name: string, table: object}|{error: string, several?: object[]}}
+ */
+export function pickTable(ctx, name) {
+  const list = ctx.tables && ctx.tables.length ? ctx.tables
+    : ctx.table ? [{ name: ctx.source || 'the table', table: ctx.table }] : [];
+  if (!list.length) return { error: 'There is no table yet. Ask the reader to attach a file, paste a table or give a link to one.' };
+  const names = list.map((t) => `"${t.name}"`).join(', ');
+  if (name == null || String(name).trim() === '') {
+    if (list.length === 1) return list[0];
+    return { error: `There are ${list.length} tables: ${names}. Name one in "table", or "all" to stack the ones that share columns.`, several: list };
+  }
+  const want = String(name).trim().toLowerCase();
+  if (want === 'all') {
+    if (list.length === 1) return list[0];
+    const table = stackTables(list.map((t) => ({ name: t.name, headers: t.table.headers, rows: t.table.rows })), 'File');
+    return { name: `all ${list.length} tables, stacked`, table };
+  }
+  return list.find((t) => t.name.toLowerCase() === want) || { error: `There is no table "${name}". The tables are ${names}.` };
+}
+
+/** Several tables at a glance, for an overview asked for without naming one. */
+function tablesAtAGlance(list) {
+  const shared = list[0].table.headers.filter((h) => list.every((t) => t.table.headers.includes(h)));
+  return {
+    tables: list.map((t) => ({ name: t.name, rows: t.table.rows.length, columns: t.table.headers })),
+    shared,
+    note: 'Call table_overview with "table" for one of them, or "all" to stack the ones that share columns.',
+  };
+}
+
+/**
  * Run one tool call. Returns `{ content, isError }` for the model, plus the
  * chart for the panel when one was made, and `edited` when one was changed.
  * Never throws: a broken call is something to tell the model, so it can try again.
@@ -587,7 +628,14 @@ export function runTool(call, ctx) {
   const why = validateInput(tool.schema, call.input);
   if (why) return fail(why);
   const tabled = ['table_overview', 'read_rows', 'list_values', 'create_chart', 'reshape_chart'].includes(call.name);
-  if (tabled && !ctx.table) return fail('There is no table yet. Ask the reader to attach a file, paste a table or give a link to one.');
+  if (tabled) {
+    const pick = pickTable(ctx, call.input.table);
+    if (pick.several && call.name === 'table_overview') return ok(tablesAtAGlance(pick.several));
+    if (pick.error) return fail(pick.error);
+    ctx = { ...ctx, table: pick.table, source: pick.name };
+    const { table, ...rest } = call.input;
+    call = { ...call, input: rest };
+  }
   const open = ctx.chart ? ctx.chart() : null;
   if (['get_chart', 'update_chart', 'reshape_chart'].includes(call.name) && !open) return fail('No chart is open. open_chart opens one by its ID.');
   try {

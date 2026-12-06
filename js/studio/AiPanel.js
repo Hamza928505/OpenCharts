@@ -58,6 +58,14 @@ const titleOf = (id) => (getChart(id) || {}).title || id;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const parsed = (text) => { try { return JSON.parse(text); } catch { return {}; } };
 
+/** Tables one chat holds: several files at once, each its own table. */
+const MAX_TABLES = 5;
+const tableWords = (t) => `${t.name}, ${plural(t.table.rows.length, 'row')}, columns ${t.table.headers.join(', ')}`;
+/** What the model is told about the tables, ahead of the reader's message. */
+const tablesLine = (list) => (list.length === 1
+  ? `[Table: ${tableWords(list[0])}.]`
+  : `[Tables: ${list.map(tableWords).join('; ')}.]`);
+
 /** What a step is called while it runs, when it is done, and the lines under it. */
 function describe(call, result) {
   const i = call.input || {};
@@ -156,7 +164,7 @@ export class AiPanel {
     this.items = [];
     this.chatId = null;
     this.runs = [];
-    this.table = null;
+    this.tables = [];
     this.told = '';
     this.ctrl = null;
     this.historyBtn = col.querySelector('.ai-history-btn');
@@ -239,7 +247,7 @@ export class AiPanel {
 
   _buildCompose() {
     const form = el('form', 'ai-compose');
-    this.attached = el('div', 'ai-attached');
+    this.attached = el('div', 'ai-attached-list');
     this.attached.hidden = true;
     const input = this.input = el('textarea', 'input ai-input');
     input.id = 'ai-input';
@@ -279,7 +287,12 @@ export class AiPanel {
       this.setTable(t, 'the pasted table');
     });
     attach.addEventListener('click', () => file.click());
-    file.addEventListener('change', () => { this.attachFile(file.files && file.files[0]); file.value = ''; });
+    file.multiple = true;
+    file.addEventListener('change', async () => {
+      const files = [...(file.files || [])];
+      file.value = '';
+      for (const f of files) await this.attachFile(f);
+    });
     fresh.addEventListener('click', () => this.reset());
     ['dragenter', 'dragover'].forEach((t) => this.col.addEventListener(t, (e) => {
       if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
@@ -288,10 +301,10 @@ export class AiPanel {
     }));
     ['dragleave', 'drop'].forEach((t) => this.col.addEventListener(t, () => this.col.classList.remove('is-drop')));
     this.col.addEventListener('drop', (e) => {
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!f) return;
+      const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+      if (!files.length) return;
       e.preventDefault();
-      this.attachFile(f);
+      (async () => { for (const f of files) await this.attachFile(f); })();
     });
   }
 
@@ -308,51 +321,88 @@ export class AiPanel {
     this.setTable(t, f.name, res);
   }
 
-  /** Hold a table for the next message, and show it above the box. */
-  setTable(t, source, file = null) {
-    this.table = { headers: t.headers, rows: t.rows };
-    this.source = source;
+  /** The table last attached: the one the suggestion chips are about. */
+  get table() {
+    const t = this.tables[this.tables.length - 1];
+    return t ? t.table : null;
+  }
+
+  /**
+   * Hold a table for the next message, and show it above the box. A table of
+   * the same name is replaced (another sheet, a second paste); past
+   * `MAX_TABLES` a new one is refused, saying so.
+   */
+  setTable(t, name, file = null) {
+    const table = { headers: t.headers, rows: t.rows };
+    const at = this.tables.findIndex((x) => x.name === name);
+    if (at >= 0) this.tables[at] = { name, table, file };
+    else if (this.tables.length >= MAX_TABLES) {
+      this.say('error', `A chat holds up to ${MAX_TABLES} tables. Remove one to add ${name}.`);
+      return false;
+    } else this.tables.push({ name, table, file });
+    this._paintAttached();
+    this._paintChips();
+    return true;
+  }
+
+  /** One row per table: its name, its size, a sheet picker for a workbook, and ✕. */
+  _paintAttached() {
     const box = this.attached;
     box.textContent = '';
-    box.hidden = false;
-    const name = el('span', 'ai-attached-name', source);
-    const size = el('span', 'ai-attached-size', `${plural(t.rows.length, 'row')} × ${plural(t.headers.length, 'column')}`);
-    box.append(name, size);
-    if (file && file.sheets && file.sheets.length > 1) {
-      const pick = el('select', 'select ai-attached-sheet');
-      pick.setAttribute('aria-label', 'Sheet');
-      file.sheets.forEach((s) => pick.append(new Option(s, s, false, s === file.sheet)));
-      pick.addEventListener('change', async () => {
-        const r = await file.pick(pick.value);
-        if (!r.ok) { this.say('error', r.message); return; }
-        this.setTable(parseTable(r.text), source, { ...file, sheet: r.sheet });
-      });
-      box.append(pick);
+    box.hidden = !this.tables.length;
+    for (const { name, table, file } of this.tables) {
+      const row = el('div', 'ai-attached');
+      row.append(
+        el('span', 'ai-attached-name', name),
+        el('span', 'ai-attached-size', `${plural(table.rows.length, 'row')} × ${plural(table.headers.length, 'column')}`),
+      );
+      if (file && file.sheets && file.sheets.length > 1) {
+        const pick = el('select', 'select ai-attached-sheet');
+        pick.setAttribute('aria-label', `Sheet of ${name}`);
+        file.sheets.forEach((s) => pick.append(new Option(s, s, false, s === file.sheet)));
+        pick.addEventListener('change', async () => {
+          const r = await file.pick(pick.value);
+          if (!r.ok) { this.say('error', r.message); return; }
+          this.setTable(parseTable(r.text), name, { ...file, sheet: r.sheet });
+        });
+        row.append(pick);
+      }
+      const drop = button('ai-attached-x', '✕');
+      drop.setAttribute('aria-label', `Remove ${name}`);
+      drop.addEventListener('click', () => this.removeTable(name));
+      row.append(drop);
+      box.append(row);
     }
-    const drop = button('ai-attached-x', '✕');
-    drop.setAttribute('aria-label', `Remove ${source}`);
-    drop.addEventListener('click', () => this._dropTable());
-    box.append(drop);
+  }
+
+  removeTable(name) {
+    this.tables = this.tables.filter((t) => t.name !== name);
+    this._paintAttached();
+    this._paintChips();
+    this.onDropTable?.(name);
+  }
+
+  _dropTables() {
+    this.tables = [];
+    this._paintAttached();
     this._paintChips();
   }
 
-  _dropTable() {
-    const had = !!this.table;
-    this.table = null;
-    this.attached.hidden = true;
-    this.attached.textContent = '';
-    this._paintChips();
-    if (had) this.onDropTable?.();
-  }
-
-  /** The table the model works on: the attached one, or the open chart's data. */
+  /**
+   * The tables the model works on, `{ tables: [{ name, table }], source }`:
+   * the attached ones, or the open chart's data.
+   */
   tableNow() {
-    if (this.table) return { table: this.table, source: this.source };
+    if (this.tables.length) {
+      const tables = this.tables.map(({ name, table }) => ({ name, table }));
+      return { tables, source: tables.length === 1 ? tables[0].name : `${tables.length} tables` };
+    }
     const { def, spec } = this.app.current();
     if (!def || !def.data || typeof def.toText !== 'function') return null;
     const whole = facetSource(spec) || parseTable(def.toText(spec), true);
     if (!whole.rows.length) return null;
-    return { table: { headers: whole.headers, rows: whole.rows }, source: `the data in the open chart (${def.title})` };
+    const source = `the data in the open chart (${def.title})`;
+    return { tables: [{ name: source, table: { headers: whole.headers, rows: whole.rows } }], source };
   }
 
   /* ── the log ───────────────────────────────────────────────────────────── */
@@ -474,7 +524,7 @@ export class AiPanel {
       messages: this.messages,
       items: this.items,
       told: this.told,
-      tables: this.table ? [{ name: this.source, headers: this.table.headers, rows: this.table.rows }] : [],
+      tables: this.tables.map((t) => ({ name: t.name, headers: t.table.headers, rows: t.table.rows })),
     });
     if (!res.ok && !this.unkept) {
       this.unkept = true;
@@ -494,9 +544,8 @@ export class AiPanel {
     this.messages = c.messages.map((m) => (m.role === 'assistant'
       ? { role: 'assistant', text: m.text, toolCalls: m.toolCalls || [] } : m));
     this.told = c.told || '';
-    const t = c.tables[0];
-    if (t) this.setTable({ headers: t.headers, rows: t.rows }, t.name);
-    else this._dropTable();
+    this._dropTables();
+    for (const t of c.tables) this.setTable({ headers: t.headers, rows: t.rows }, t.name);
     for (const item of c.items) this._draw(item, false);
     this.items = c.items;
     this._paintChips();
@@ -588,16 +637,21 @@ export class AiPanel {
       if (link && !(await this._readLink(link.replace(/[.,;:!?)\]]+$/, ''), tl))) return;
       let src = this.tableNow();
       const { id, def } = this.app.current();
-      // The model hears about a table once, and again only when it changes.
-      const told = src ? `${src.source}|${src.table.rows.length}|${src.table.headers.join(',')}` : '';
-      const content = src && told !== this.told
-        ? `[Table: ${src.source}, ${plural(src.table.rows.length, 'row')}, columns ${src.table.headers.join(', ')}.]\n\n${text}`
-        : text;
+      // The model hears about the tables once, and again only when they change.
+      const told = src ? src.tables.map((t) => `${t.name}|${t.table.rows.length}|${t.table.headers.join(',')}`).join(';') : '';
+      const content = src && told !== this.told ? `${tablesLine(src.tables)}\n\n${text}` : text;
       this.told = told;
       this.messages.push({ role: 'user', content });
-      const system = systemPrompt({ source: src && src.source, rows: src && src.table.rows.length, chart: def && def.id, id });
+      const system = systemPrompt({
+        source: src && src.source,
+        rows: src && src.tables.length === 1 ? src.tables[0].table.rows.length : null,
+        tables: src ? src.tables.map((t) => t.name) : [],
+        chart: def && def.id,
+        id,
+      });
       const ctx = {
-        get table() { return src ? src.table : null; },
+        get tables() { return src ? src.tables : []; },
+        get table() { return src && src.tables.length === 1 ? src.tables[0].table : null; },
         get source() { return src && src.source; },
         question: text,
         keep: (m) => this.keep(m),
@@ -609,10 +663,10 @@ export class AiPanel {
           if (!getChart(entry.chart)) return { ok: false, message: `"${entry.id}" is a "${entry.chart}", which this library does not have.` };
           this.app.openMade(entry);
           // Without an attachment the table is the open chart's, and that just changed.
-          if (!this.table) src = this.tableNow();
+          if (!this.tables.length) src = this.tableNow();
           return {
             ok: true, id: entry.id, name: entry.name, chart: entry.chart,
-            table: src ? `${src.source}, ${plural(src.table.rows.length, 'row')}, columns ${src.table.headers.join(', ')}` : 'none',
+            table: src ? src.tables.map(tableWords).join('; ') : 'none',
           };
         },
         apply: (spec) => this.app.applyEdit(spec),
