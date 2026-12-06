@@ -795,6 +795,15 @@ spec, and anything the reader refuses is demoted to a miss carrying the
 reader's own message. It runs on the projection too, so the partial path cannot
 make a promise the fit path is no longer allowed to.
 
+**A map also needs its coordinates named.** The range check alone let any two
+columns of small numbers through: a rainfall file (rain in millimetres, 0 to
+90) was offered as four maps and nothing else. So the three maps with a city
+picker refuse a table whose header row does not name its second and third
+columns as longitude and latitude (`lon`, `lng`, `longitude`, `lat`,
+`latitude`, in any wording around them), and say to swap them where latitude
+comes first. A table with no header row keeps the range check, and the
+Voronoi, which reads plain `x` and `y`, is not a map.
+
 - **`classifyColumns` asks three questions, not two.** `words` and `numbers`
   are strict, because `checkTableShape` fails a value column on a *single*
   cell that will not read as a number. `categorical` is the third: a column
