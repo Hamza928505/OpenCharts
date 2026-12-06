@@ -2645,83 +2645,141 @@ input[type="range"]::-moz-range-thumb {
   padding: 1.1rem;
   display: flex; flex-direction: column;
 }
-.ai-start { margin: auto 0; display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; }
+/* Before the first message: the kinds of work a request is made of, then the key. */
+.ai-start { margin: auto 0; display: flex; flex-direction: column; align-items: center; gap: .6rem; text-align: center; padding: 1rem 0; }
+.ai-start-icons { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem; color: var(--ink-faint); }
+.ai-start-icon {
+  width: 40px; height: 40px; display: inline-grid; place-items: center;
+  border: 1px solid var(--rule); border-radius: var(--r-xl); background: var(--surface-2);
+}
+.ai-start-link { width: 12px; height: 1px; background: var(--rule-firm); }
 .ai-start-title { margin: 0; font-weight: 600; color: var(--ink); }
-.ai-start-text { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ai-start-text { margin: 0; max-width: 42ch; font-size: 13px; line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
 .ai-start[hidden] { display: none; }
+.ai-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The conversation. Message classes are `ai-msg-*`: `.ai-note` is the settings dialog's. */
-.ai-log { display: flex; flex-direction: column; gap: .7rem; }
-.ai-msg { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-log { display: flex; flex-direction: column; gap: .8rem; }
+.ai-msg { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-msg-user {
-  align-self: flex-end; max-width: 88%;
-  padding: .5rem .75rem;
-  background: var(--accent-wash); border: 1px solid var(--accent-line);
-  border-radius: var(--r) var(--r) var(--r-xs) var(--r);
+  align-self: flex-end; max-width: 94%;
+  padding: .45rem .75rem; font-size: 12.5px; line-height: 1.6;
+  background: var(--surface-3); border-radius: var(--r-xl) var(--r-xl) var(--r-xs) var(--r-xl);
 }
 .ai-msg-note { font-size: 12px; color: var(--ink-faint); }
 .ai-msg-error {
   padding: .5rem .75rem; color: var(--bad);
   border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
   background: color-mix(in srgb, var(--bad) 6%, transparent);
-  border-radius: var(--r);
+  border-radius: var(--r-lg);
 }
 .ai-msg-error .btn { margin-top: .5rem; white-space: nowrap; }
 
-/* One request's steps: a disclosure over a list, a thin line down its left. */
-.ai-run { border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface-2); }
+/*
+ * One request's tool calls. While it runs the heading says "Tool activity";
+ * once it is over it is the summary, "3 tools · 2.4s", and a run that went
+ * well folds behind it. A rail runs down the icons.
+ */
+.ai-run { font-size: 12px; }
 .ai-run-head {
-  display: flex; align-items: center; gap: .55rem;
-  padding: .5rem .7rem; cursor: pointer; list-style: none; font-size: 13px;
+  display: flex; align-items: center; gap: .5rem;
+  list-style: none; cursor: pointer; color: var(--ink-soft);
+  font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  padding: .15rem 0 .55rem; border-radius: var(--r-sm);
 }
 .ai-run-head::-webkit-details-marker { display: none; }
-.ai-run-head::after { content: '▾'; font-size: 11px; color: var(--ink-faint); transition: transform var(--dur) var(--ease); }
-.ai-run:not([open]) > .ai-run-head::after { transform: rotate(-90deg); }
+.ai-run-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ai-run-title { color: var(--ink-soft); white-space: nowrap; }
+.ai-run-count { margin-left: auto; font-family: var(--mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-faint); }
+.ai-run-status { min-width: 0; font-family: var(--mono); font-size: 10px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-faint); text-align: right; overflow-wrap: anywhere; }
+.ai-run-count:empty + .ai-run-status { margin-left: auto; }
+.ai-run-chevron { display: none; color: var(--ink-faint); transition: transform var(--dur) var(--ease); }
 .ai-orb-slot { width: 20px; height: 20px; flex: none; display: inline-flex; color: var(--accent); }
+.ai-orb-slot:empty { display: none; }
 .ai-orb-slot svg { width: 20px; height: 20px; }
 .ai-run.is-failed .ai-orb-slot { color: var(--bad); }
-.ai-run-title { font-weight: 600; color: var(--ink); white-space: nowrap; }
-.ai-run-status { margin-left: auto; min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--ink-soft); text-align: right; overflow-wrap: anywhere; }
-.ai-steps { position: relative; list-style: none; margin: 0; padding: 0 .7rem .5rem; }
+/* Over: the heading is a summary button, as the component draws it. */
+.ai-run.is-over > .ai-run-head {
+  display: inline-flex; width: auto; max-width: 100%;
+  padding: .35rem .6rem; margin-bottom: .5rem;
+  font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink);
+  border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.ai-run.is-over > .ai-run-head:hover { background: var(--surface-3); }
+.ai-run.is-over .ai-run-title { color: var(--ink); }
+.ai-run.is-over .ai-run-status { margin-left: .2rem; }
+.ai-run.is-over .ai-run-chevron { display: inline-flex; }
+.ai-run.is-over[open] .ai-run-chevron { transform: rotate(180deg); }
+
+.ai-steps { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
 .ai-steps:empty { display: none; }
 .ai-steps::before {
-  content: ''; position: absolute; left: calc(.7rem + 7px); top: .5rem; bottom: 1rem;
-  width: 1px; background: var(--rule-firm);
+  content: ''; position: absolute; left: 15px; top: 1.25rem; bottom: 1.25rem;
+  width: 1px; background: var(--rule);
 }
-.ai-step { position: relative; font-size: 12.5px; color: var(--ink); }
-.ai-step-row { display: flex; align-items: center; gap: .55rem; padding: .3rem 0; min-width: 0; }
-.ai-step-dot {
-  position: relative; z-index: 1; flex: none;
-  width: 15px; height: 15px; border-radius: 50%;
-  display: inline-grid; place-items: center;
-  font-size: 9.5px; font-weight: 700; line-height: 1;
-  background: var(--surface); border: 1px solid var(--rule-firm); color: var(--ink-faint);
+.ai-step { position: relative; display: flex; align-items: flex-start; gap: .75rem; color: var(--ink); }
+.ai-step-icon {
+  position: relative; z-index: 1; flex: none; margin-top: .55rem;
+  width: 32px; height: 32px; display: inline-grid; place-items: center;
+  border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--surface); color: var(--ink-faint);
 }
-.ai-step.is-pending { color: var(--ink-soft); }
-.ai-step.is-pending .ai-step-dot { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--accent-ink); }
-.ai-step.is-done .ai-step-dot { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent); }
-.ai-step.is-error .ai-step-dot { background: var(--surface); border-color: var(--bad); color: var(--bad); }
-.ai-step.is-error .ai-step-title { color: var(--bad); }
-.ai-step-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ai-step-time { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
-.ai-step-more > summary { list-style: none; cursor: pointer; border-radius: var(--r-xs); }
+.ai-step.is-running .ai-step-icon { border-color: var(--accent-line); color: var(--ink); }
+.ai-step-card {
+  flex: 1; min-width: 0; overflow: hidden;
+  border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--surface);
+}
+.ai-step.is-running .ai-step-card { background: var(--accent-wash); }
+.ai-step.is-error .ai-step-card { border-style: dashed; border-color: var(--rule-firm); }
+.ai-step-row { display: flex; align-items: center; gap: .5rem; padding: .5rem .6rem; min-width: 0; }
+.ai-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1rem; }
+.ai-step-tool { display: inline-flex; align-items: center; gap: .35rem; font-family: var(--mono); font-size: 9.5px; line-height: 1.2; color: var(--ink-faint); }
+.ai-step-retry { display: inline-flex; align-items: center; gap: .2rem; font-family: var(--sans); }
+.ai-step-line { display: flex; align-items: center; min-width: 0; }
+.ai-step-title { font-size: 12px; font-weight: 500; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; }
+.ai-step-meta { flex: none; min-width: 54px; display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; }
+.ai-step-badge {
+  display: inline-flex; align-items: center; gap: .2rem;
+  padding: .1rem .35rem; border-radius: var(--r-sm);
+  font-size: 9px; font-weight: 600; line-height: 12px;
+  background: var(--surface-3); color: var(--ink-soft);
+}
+/* An error badge is the one thing inverted, as the component has it: ink on paper, turned round. */
+.ai-step.is-error .ai-step-badge { background: var(--ink); color: var(--surface); }
+.ai-step.is-error .ai-step-badge::before { content: '!'; }
+.ai-step-time { font-family: var(--mono); font-size: 9.5px; line-height: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.ai-step-chevron { display: inline-flex; margin-left: .25rem; color: var(--ink-faint); vertical-align: -2px; transition: transform var(--dur) var(--ease); }
+.ai-step-more[open] .ai-step-chevron { transform: rotate(180deg); }
+.ai-step-more > summary { list-style: none; cursor: pointer; }
 .ai-step-more > summary::-webkit-details-marker { display: none; }
-.ai-step-more > summary .ai-step-time::after { content: ' ▸'; }
-.ai-step-more[open] > summary .ai-step-time::after { content: ' ▾'; }
+.ai-step-more > summary:hover { background: var(--surface-2); }
+.ai-step-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ai-step-detail {
-  margin: 0 0 .35rem calc(15px + .55rem); padding: .45rem .6rem;
-  font-size: 12px; line-height: 1.5; color: var(--ink-soft);
-  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-sm);
+  padding: .5rem .6rem; border-top: 1px solid var(--rule); background: var(--surface-2);
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.55; color: var(--ink-soft);
 }
-.ai-step-detail p { margin: 0; overflow-wrap: anywhere; }
+.ai-step-detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-step-detail p + p { margin-top: .3rem; }
 .ai-step.is-error .ai-step-detail { color: var(--bad); }
+
+/* While a request runs: the badge shimmers and a new call rises into place.
+   Both only for a request that is happening (a kept chat is drawn still),
+   and the global reduced-motion rule holds both still. */
+.ai-step.is-running .ai-step-word {
+  background: linear-gradient(90deg, var(--ink-soft) 0%, var(--ink-soft) 35%, var(--ink) 50%, var(--ink-soft) 65%, var(--ink-soft) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: ai-shimmer 1.4s linear infinite;
+}
+.ai-run:not(.is-still) .ai-step { animation: ai-step-in 420ms cubic-bezier(.22, 1, .36, 1) backwards; }
+.ai-run.is-still .ai-step.is-running .ai-step-word { animation: none; color: var(--ink-soft); background: none; }
+@keyframes ai-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes ai-step-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
 /* A chart it made: name, type, ID, and the way back to it. */
 .ai-card {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .7rem; align-items: center;
   padding: .6rem .75rem; background: var(--surface);
-  border: 1px solid var(--rule); border-left: 3px solid var(--accent-solid); border-radius: var(--r);
+  border: 1px solid var(--rule); border-left: 3px solid var(--accent-solid); border-radius: var(--r-lg);
 }
 .ai-card-name { grid-column: 1; font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
 .ai-card-kind { grid-column: 1; font-size: 12px; color: var(--ink-soft); }
@@ -2733,7 +2791,7 @@ input[type="range"]::-moz-range-thumb {
 .ai-chips[hidden], .ai-chips:empty { display: none; }
 .ai-chip {
   display: inline-flex; flex-direction: column; align-items: flex-start; gap: .05rem; max-width: 100%;
-  padding: .35rem .6rem; border: 1px solid var(--rule); border-radius: var(--r);
+  padding: .35rem .6rem; border: 1px solid var(--rule); border-radius: var(--r-lg);
   background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.35;
   text-align: left; cursor: pointer;
 }
@@ -2747,7 +2805,7 @@ input[type="range"]::-moz-range-thumb {
 .ai-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 .ai-history-item {
   display: flex; align-items: center; gap: .4rem;
-  border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface);
+  border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--surface);
 }
 .ai-history-item[aria-current="true"] { border-left: 3px solid var(--accent-solid); }
 .ai-history-open {
@@ -2763,16 +2821,37 @@ input[type="range"]::-moz-range-thumb {
 /* The box at the bottom, outside the scroll, so it is always there. */
 .ai-compose {
   flex: none; display: flex; flex-direction: column; gap: .5rem;
-  padding: .7rem 1.1rem .9rem; background: var(--surface); border-top: 1px solid var(--rule);
+  padding: .75rem .9rem .7rem; background: var(--surface-2); border-top: 1px solid var(--rule);
 }
-.ai-input { min-height: 3.6rem; max-height: 40vh; font-size: 13.5px; }
-.ai-compose-bar { display: flex; align-items: center; gap: .4rem; }
+.ai-compose-box { display: flex; align-items: flex-end; gap: .6rem; }
+.ai-input {
+  flex: 1; min-width: 0; height: 44px; min-height: 44px; max-height: 132px; resize: none;
+  padding: .55rem .25rem; border: 0; border-radius: var(--r-lg); background: transparent;
+  color: var(--ink); font: inherit; font-size: 13.5px; line-height: 1.6;
+}
+.ai-input::placeholder { color: var(--ink-faint); }
+.ai-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.ai-send {
+  position: relative; flex: none; margin-bottom: .25rem;
+  width: 36px; height: 36px; border: 0; border-radius: var(--r-lg); cursor: pointer;
+  background: var(--accent-solid); color: var(--accent-ink);
+}
+.ai-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ai-send-go, .ai-send-stop {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  transition: opacity var(--dur) var(--ease), scale var(--dur) var(--ease);
+}
+.ai-send-stop { opacity: 0; scale: .75; }
+.ai-send.is-stop .ai-send-go { opacity: 0; scale: .75; }
+.ai-send.is-stop .ai-send-stop { opacity: 1; scale: 1; }
+.ai-send-stop svg { fill: currentColor; }
+.ai-compose-bar { display: flex; align-items: center; gap: .3rem; }
 .ai-compose-gap { flex: 1; }
-.btn.ai-send.is-stop { background: var(--surface); color: var(--bad); border-color: var(--bad); }
+.ai-compose-hint { font-size: 10px; color: var(--ink-faint); white-space: nowrap; }
 .ai-attached {
   display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .55rem;
   padding: .35rem .5rem; font-size: 12px;
-  background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: var(--r-sm);
+  background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: var(--r);
 }
 .ai-attached[hidden] { display: none; }
 .ai-attached-list { display: flex; flex-direction: column; gap: .3rem; }

@@ -335,6 +335,18 @@ export const STUDIO_CODE = {
     local: 'lib/thinking-orbs/orb-core.js',
     role: 'The animated mark beside Ask AI\'s steps, showing what the model is doing; loaded when the AI column first works. The package\'s dependency-free build, copied unchanged',
   },
+  lucide: {
+    key: 'lucide',
+    kind: 'studio',
+    name: 'Lucide icons',
+    version: '1.77.0',
+    license: 'ISC',
+    provider: 'npm',
+    homepage: 'https://lucide.dev',
+    url: null,
+    local: 'js/studio/icons.js',
+    role: 'The line icons in Ask AI\'s tool timeline and message box: eleven shapes from lucide-static, copied as path data and drawn with createElementNS',
+  },
 };
 
 export const ALL_STUDIO_CODE = Object.values(STUDIO_CODE);

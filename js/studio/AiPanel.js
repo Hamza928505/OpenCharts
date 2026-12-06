@@ -37,6 +37,7 @@ import { getChart } from './registry.js';
 import { saveChart, getSaved, listSaved, newChartId, whenSaved } from './shelf.js';
 import { newChatId, saveChat, getChat, listChats, removeChat } from './chats.js';
 import { ask } from './confirm.js';
+import { icon } from './icons.js';
 
 /** Model replies per request. A model that has not finished by then is going round in circles. */
 export const MAX_TURNS = 8;
@@ -152,6 +153,18 @@ export class AiPanel {
     // By class, not id: the workspace page holds a second panel beside the editor's markup.
     this.body = col.querySelector('.ai-col-body');
     this.start = col.querySelector('.ai-start');
+    // The empty state opens on the kinds of work a request is made of.
+    if (this.start && !this.start.querySelector('.ai-start-icons')) {
+      const row = el('div', 'ai-start-icons');
+      row.setAttribute('aria-hidden', 'true');
+      ['file-text', 'globe', 'terminal', 'plug'].forEach((n, i) => {
+        if (i) row.append(el('span', 'ai-start-link'));
+        const box = el('span', 'ai-start-icon');
+        box.append(icon(n, 16));
+        row.append(box);
+      });
+      this.start.prepend(row);
+    }
     /** Called with the panel when a request has ended and the chat is kept. */
     this.onRunEnd = null;
     this.log = el('div', 'ai-log');
@@ -249,11 +262,23 @@ export class AiPanel {
     const form = el('form', 'ai-compose');
     this.attached = el('div', 'ai-attached-list');
     this.attached.hidden = true;
-    const input = this.input = el('textarea', 'input ai-input');
+    const input = this.input = el('textarea', 'ai-input');
     input.id = 'ai-input';
-    input.rows = 3;
+    input.rows = 1;
     input.placeholder = 'Describe the chart you want. Attach a file, paste a table, or give a link to one.';
     input.setAttribute('aria-label', 'Message to the AI');
+    // One round button: an arrow to send, a square to stop. Its words stay in
+    // the button, hidden, so it is named for a screen reader and the suite.
+    const send = this.sendBtn = button('ai-send', null, 'submit');
+    send.id = 'ai-send';
+    const go = el('span', 'ai-send-go');
+    go.append(icon('arrow-up', 16));
+    const stop = el('span', 'ai-send-stop');
+    stop.append(icon('square', 12));
+    this.sendLabel = el('span', 'ai-sr', 'Send');
+    send.append(go, stop, this.sendLabel);
+    const box = el('div', 'ai-compose-box');
+    box.append(input, send);
     const bar = el('div', 'ai-compose-bar');
     const attach = button('btn btn-sm btn-ghost', 'Attach');
     attach.id = 'ai-attach';
@@ -264,14 +289,14 @@ export class AiPanel {
     file.id = 'ai-file';
     const fresh = button('btn btn-sm btn-ghost', 'New chat');
     fresh.id = 'ai-new';
-    const send = this.sendBtn = button('btn btn-sm btn-primary ai-send', 'Send', 'submit');
-    send.id = 'ai-send';
-    bar.append(attach, file, fresh, el('span', 'ai-compose-gap'), send);
+    bar.append(attach, file, fresh, el('span', 'ai-compose-gap'), el('span', 'ai-compose-hint', 'Enter to send · Shift+Enter for a new line'));
     this.chips = el('div', 'ai-chips');
     this.chips.setAttribute('aria-label', 'Suggestions');
-    form.append(this.attached, this.chips, input, bar);
+    form.append(this.attached, this.chips, box, bar);
     this.col.append(form);
 
+    // The box grows with what is typed, up to a few lines, then scrolls.
+    input.addEventListener('input', () => this._grow());
     form.addEventListener('submit', (e) => { e.preventDefault(); this.send(); });
     input.addEventListener('keydown', (e) => {
       // Enter while a request runs does nothing: stopping it is the button's job, not a keystroke's.
@@ -309,6 +334,12 @@ export class AiPanel {
   }
 
   focus() { this.input.focus({ preventScroll: true }); }
+
+  _grow() {
+    const box = this.input;
+    box.style.height = 'auto';
+    box.style.height = `${Math.max(44, Math.min(132, box.scrollHeight))}px`;
+  }
 
   /* ── the table ─────────────────────────────────────────────────────────── */
 
@@ -597,7 +628,7 @@ export class AiPanel {
   }
 
   _busy(on) {
-    this.sendBtn.textContent = on ? 'Stop' : 'Send';
+    this.sendLabel.textContent = on ? 'Stop' : 'Send';
     this.sendBtn.classList.toggle('is-stop', on);
     this.col.classList.toggle('is-busy', on);
   }
@@ -614,6 +645,7 @@ export class AiPanel {
     }
     const cfg = currentConfig();
     this.input.value = '';
+    this._grow();
     this._showHistory(false);
     this.chatId ||= newChatId();
     this.say('user', text);
@@ -704,7 +736,7 @@ export class AiPanel {
             continue;
           }
           const d = describe(call, null);
-          const step = tl.step(d.doing);
+          const step = tl.step(d.doing, { tool: call.name });
           tl.state(ORB_OF[call.name] || 'working', d.doing);
           await tick(); // let the step paint before the work, which is synchronous
           const r = runTool(call, ctx);
@@ -745,7 +777,7 @@ export class AiPanel {
   async _readLink(link, tl) {
     let host = link;
     try { host = new URL(link).host; } catch { /* readDataUrl says why */ }
-    const step = tl.step(`Loading ${host}`);
+    const step = tl.step(`Loading ${host}`, { tool: 'fetch' });
     tl.state('searching', 'Loading the link');
     const res = await readDataUrl(link);
     const t = res.ok ? parseTable(res.text) : null;

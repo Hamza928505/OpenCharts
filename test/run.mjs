@@ -4069,34 +4069,35 @@ const ws = await page.evaluate(() => {
   const twice = [];
   for (const e of document.querySelectorAll('[id]')) { if (seen.has(e.id)) twice.push(e.id); seen.add(e.id); }
   return {
-    chat: !!document.querySelector('#workspace-chat .ai-compose #ai-input'),
+    chat: !!document.querySelector('#studio-chat .ai-compose #ai-input'),
     paste: !!document.querySelector('#workspace-paste'),
-    asks: [...document.querySelectorAll('#workspace-chat .ai-chip')].map((c) => c.textContent),
-    start: document.querySelector('#workspace-chat .ai-start-title').textContent,
+    sections: document.querySelectorAll('.workspace-start, .workspace-saved, .workspace-chats, .workspace-chat, .workspace-grid').length,
+    asks: [...document.querySelectorAll('#studio-chat .ai-chip')].map((c) => c.textContent),
+    start: document.querySelector('#studio-chat .ai-start-title').textContent,
     twice,
   };
 });
-check(ws.chat && !ws.paste && ws.start === 'Add your key to start', 'the workspace page holds the chat, not a paste box', JSON.stringify(ws));
+check(ws.chat && !ws.paste && !ws.sections && ws.start === 'Add your key to start', 'the workspace page is the chat: no paste box, no starters, saved charts or chat lists', JSON.stringify(ws));
 check(!ws.twice.length, 'and no id is used twice on the page, with both panels in it', ws.twice.join(', '));
 check(ws.asks.length === 3, 'with no table yet, it offers questions to start from', JSON.stringify(ws.asks));
 await page.setInputFiles('#ai-file', { name: 'planets.csv', mimeType: 'text/csv', buffer: Buffer.from('region,revenue\nNamek,911\nVegeta,412\nEarth,300\n') });
-await page.waitForSelector('#workspace-chat .ai-chip strong');
-const wsChips = await page.evaluate(() => [...document.querySelectorAll('#workspace-chat .ai-chip strong')].map((s) => s.textContent));
+await page.waitForSelector('#studio-chat .ai-chip strong');
+const wsChips = await page.evaluate(() => [...document.querySelectorAll('#studio-chat .ai-chip strong')].map((s) => s.textContent));
 check(wsChips.length >= 2, 'a table brings chart suggestions worked out from it', JSON.stringify(wsChips));
 await page.setInputFiles('#ai-file', [
   { name: 'jan.csv', mimeType: 'text/csv', buffer: Buffer.from('region,sales\nNorth,10\nSouth,20\n') },
   { name: 'feb.csv', mimeType: 'text/csv', buffer: Buffer.from('region,sales\nNorth,30\nSouth,5\n') },
 ]);
-await page.waitForFunction(() => document.querySelectorAll('#workspace-chat .ai-attached').length === 3);
-const several = await page.evaluate(() => [...document.querySelectorAll('#workspace-chat .ai-attached-name')].map((n) => n.textContent));
+await page.waitForFunction(() => document.querySelectorAll('#studio-chat .ai-attached').length === 3);
+const several = await page.evaluate(() => [...document.querySelectorAll('#studio-chat .ai-attached-name')].map((n) => n.textContent));
 check(JSON.stringify(several) === '["planets.csv","jan.csv","feb.csv"]', 'several files attach at once, each its own table', JSON.stringify(several));
-await page.click('#workspace-chat .ai-attached-x[aria-label="Remove jan.csv"]');
-await page.click('#workspace-chat .ai-attached-x[aria-label="Remove feb.csv"]');
-check(await page.locator('#workspace-chat .ai-attached').count() === 1, 'and each can be removed on its own');
+await page.click('#studio-chat .ai-attached-x[aria-label="Remove jan.csv"]');
+await page.click('#studio-chat .ai-attached-x[aria-label="Remove feb.csv"]');
+check(await page.locator('#studio-chat .ai-attached').count() === 1, 'and each can be removed on its own');
 await page.setViewportSize({ width: 390, height: 844 });
 check(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'and the page does not scroll sideways on a phone');
 await page.setViewportSize({ width: 1280, height: 900 });
-await Promise.all([page.waitForURL(/studio\.html\?chart=/), page.click('#workspace-chat .ai-chip')]);
+await Promise.all([page.waitForURL(/studio\.html\?chart=/), page.click('#studio-chat .ai-chip')]);
 await page.waitForFunction(() => window.openCharts && window.openCharts.spec);
 const wsOpened = await page.evaluate(() => JSON.stringify(window.openCharts.spec));
 check(/Namek/.test(wsOpened), "with no key, a suggestion opens that chart on the reader's own rows", wsOpened.slice(0, 120));
@@ -6803,6 +6804,21 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   check(made.attached === 'sales.csv', 'an attached file is named above the box', made.attached);
   check(made.steps.length === 2 && made.steps.every((s) => /is-done/.test(s.cls)) && made.steps[0].title === 'Looked at the table'
     && /^Made a Vertical Bar · /.test(made.steps[1].title), 'one step per tool call, each ticked off', JSON.stringify(made.steps));
+  const shape = await chatPage.evaluate(() => {
+    const run = document.querySelector('.ai-run');
+    return {
+      title: run.querySelector('.ai-run-title').textContent, over: run.classList.contains('is-over'), open: run.open,
+      tools: [...run.querySelectorAll('.ai-step-tool')].map((t) => t.textContent),
+      badges: [...run.querySelectorAll('.ai-step-badge')].map((b) => b.textContent),
+      times: [...run.querySelectorAll('.ai-step-time')].map((t) => t.textContent),
+      icons: run.querySelectorAll('.ai-step-icon svg').length,
+    };
+  });
+  check(/^2 tools · \d+\.\ds$/.test(shape.title) && shape.over && !shape.open,
+    'a finished run folds behind its summary: how many tools, and how long it took', JSON.stringify(shape));
+  check(JSON.stringify(shape.tools) === '["table_overview","create_chart"]' && shape.badges.every((b) => b === 'Done')
+    && shape.times.every((t) => /^\d+ms$/.test(t)) && shape.icons === 2,
+  'each call shows its icon, its tool, a Done badge and its time', JSON.stringify(shape));
   check(made.status === 'Made 1 chart' && made.orb && made.state === 'idle', 'the run ends idle, saying what it made', `${made.status} ${made.state}`);
   check(made.open === 'bar-vertical' && made.card && made.card.id === made.savedId && made.idChip === made.savedId
     && made.address.includes(`saved=${made.savedId}`), 'the chart opens in the studio, kept under the ID its card shows', JSON.stringify(made.card));
@@ -6829,11 +6845,13 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     return {
       cls: step.className, title: step.querySelector('.ai-step-title').textContent,
       reason: run.querySelector('.ai-step-detail')?.textContent, opened: run.querySelector('.ai-step-more')?.open,
+      runOpen: run.open, badge: run.querySelector('.ai-step-badge')?.textContent,
       open: window.openCharts.def.id, kept: (await import('/js/studio/shelf.js')).listSaved().length,
     };
   });
   check(/is-error/.test(bad.cls) && /There is no chart "no-such-chart"/.test(bad.reason) && bad.opened,
     'a bad chart id is an error step, opened to show why', JSON.stringify(bad));
+  check(bad.runOpen && /Error/.test(bad.badge), 'and its run stays open, the call marked Error', JSON.stringify(bad));
   check(bad.open === 'bar-vertical' && bad.kept === made.kept, 'and draws and keeps nothing');
   const retry = sent.at(-1).messages.findLast((m) => m.role === 'tool');
   check(!!retry && /no chart/.test(retry.content), 'the model is told what was wrong');
@@ -6859,17 +6877,34 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     head.focus();
     return document.activeElement === head;
   });
+  const folded = await chatPage.evaluate(() => !document.querySelector('.ai-run').open);
   await chatPage.keyboard.press('Enter');
-  const closed = await chatPage.evaluate(() => !document.querySelector('.ai-run').open);
+  const unfolded = await chatPage.evaluate(() => document.querySelector('.ai-run').open);
   await chatPage.keyboard.press('Enter');
-  const reopened = await chatPage.evaluate(() => document.querySelector('.ai-run').open);
-  check(keys && closed && reopened, 'a run\'s steps fold and unfold from the keyboard');
+  const refolded = await chatPage.evaluate(() => !document.querySelector('.ai-run').open);
+  check(keys && folded && unfolded && refolded, 'a run\'s steps unfold and fold again from the keyboard');
+
+  // The box grows with what is typed.
+  const grows = await chatPage.evaluate(() => {
+    const box = document.querySelector('#ai-input');
+    const h0 = box.getBoundingClientRect().height;
+    box.value = 'one\ntwo\nthree\nfour';
+    box.dispatchEvent(new Event('input'));
+    const h1 = box.getBoundingClientRect().height;
+    box.value = '';
+    box.dispatchEvent(new Event('input'));
+    return { h0, h1 };
+  });
+  check(grows.h1 > grows.h0, 'the message box grows with its text', JSON.stringify(grows));
 
   // Stop ends a request that is taking too long, and leaves no half-turn behind.
   await chatPage.fill('#ai-input', 'slow please');
   await chatPage.click('#ai-send');
   await chatPage.waitForTimeout(400);
   const stopLabel = await chatPage.textContent('#ai-send');
+  const stopShown = await chatPage.evaluate(() => document.querySelector('#ai-send').classList.contains('is-stop')
+    && getComputedStyle(document.querySelector('#ai-send .ai-send-stop')).opacity === '1');
+  check(stopShown, 'while a request runs, the send button is a stop square');
   await chatPage.click('#ai-send');
   await chatPage.waitForFunction(() => document.querySelector('#ai-send').textContent === 'Send', null, { timeout: 5000 });
   const stopped = await chatPage.evaluate(() => ({
@@ -6938,6 +6973,10 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   const reducedStill = await frames();
   await chatPage.emulateMedia({ reducedMotion: 'no-preference' });
   check(!movingStill && reducedStill, 'the orb moves while working, and holds still under reduced motion', `${movingStill} ${reducedStill}`);
+  await chatPage.emulateMedia({ reducedMotion: 'reduce' });
+  const stepMotion = await chatPage.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.ai-step')).animationDuration));
+  await chatPage.emulateMedia({ reducedMotion: 'no-preference' });
+  check(stepMotion < 0.001, 'and a call does not rise into place under reduced motion', String(stepMotion));
 
   // A table of words: the model sorts the values into kinds, and the page does the counting.
   await chatPage.click('#ai-new');
@@ -6978,12 +7017,13 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
   const reopenedChat = await chatPage.evaluate(() => ({
     user: [...document.querySelectorAll('.ai-log .ai-msg-user')].map((m) => m.textContent),
     steps: [...document.querySelectorAll('.ai-log .ai-step-title')].map((s) => s.textContent),
+    tools: [...document.querySelectorAll('.ai-log .ai-step-tool')].map((s) => s.textContent),
     card: document.querySelector('.ai-log .ai-card-kind')?.textContent,
     attached: [...document.querySelectorAll('.ai-attached-name')].map((n) => n.textContent),
     orb: !!document.querySelector('.ai-log .ai-orb-slot svg'),
     historyShown: !document.querySelector('.ai-history').hidden,
   }));
-  check(reopenedChat.user[0] === 'revenue by region as bars' && reopenedChat.steps.includes('Looked at the table') && reopenedChat.card === 'Vertical Bar'
+  check(reopenedChat.user[0] === 'revenue by region as bars' && reopenedChat.steps.includes('Looked at the table') && reopenedChat.tools.includes('table_overview') && reopenedChat.card === 'Vertical Bar'
     && reopenedChat.attached.length === 2 && !reopenedChat.orb && !reopenedChat.historyShown,
   'a kept chat reopens with its messages, steps, charts and both its tables, drawn still', JSON.stringify(reopenedChat));
   await chatPage.evaluate(async () => {
@@ -7026,7 +7066,7 @@ console.log(`  ${green('✓')} chart IDs — minted on open, kept as a draft fro
     K.setKey('groq', 'gsk-chat', false);
   });
   await chatPage.setInputFiles('#ai-file', { name: 'sales.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await chatPage.waitForSelector('#workspace-chat .ai-chip strong');
+  await chatPage.waitForSelector('#studio-chat .ai-chip strong');
   await chatPage.fill('#ai-input', 'revenue by region as bars');
   await Promise.all([chatPage.waitForURL(/studio\.html\?saved=[^&]+&chat=/, { timeout: 15000 }), chatPage.press('#ai-input', 'Enter')]);
   await chatPage.waitForSelector('#ai-col .ai-log .ai-card', { timeout: 10000 });

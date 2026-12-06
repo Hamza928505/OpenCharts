@@ -47,6 +47,7 @@ ECharts' NOTICE and D3 subcomponent license, are preserved in
 | [@stablelib/base64](https://github.com/StableLib/stablelib) (bundled with it) | 1.0.1 | MIT | Copyright (C) 2016 Dmitry Chestnykh |
 | [fast-sha256](https://github.com/dchest/fast-sha256-js) (bundled with it) | 1.3.0 | Unlicense | public domain |
 | [Thinking Orbs](https://www.npmjs.com/package/@yogesharc/thinking-orbs) | 0.1.2 | MIT | Copyright (c) 2026 Yogesh |
+| [Lucide](https://lucide.dev) (eleven icon shapes in `js/studio/icons.js`) | lucide-static 1.77.0 | ISC | Copyright (c) Lucide Contributors 2022; portions Copyright (c) Cole Bemis 2013-2022 (Feather, MIT) |
 
 `lib/anthropic-sdk.mjs` is the SDK and its dependencies bundled into one
 browser module by `tools/vendor-anthropic.mjs`. The studio loads it only when a
