@@ -272,13 +272,33 @@ function slice(table, offset, limit, chars) {
 
 const round = (v) => (Number.isFinite(v) ? +v.toPrecision(4) : undefined);
 
-/** The table, described for the model: small enough for a free plan's limit. */
-export function tableOverview(ctx) {
-  const t = ctx.table;
+/**
+ * Which charts to suggest for a table, with the reason and the columns each
+ * reads. One answer for the model's overview and the chips the reader sees,
+ * so the two cannot disagree. `table` is the projection a chart reads (or
+ * absent where it reads the whole table): the page hands it over, the model
+ * never sees it.
+ */
+export function suggestFor(t, question = '', limit = 6) {
   const prof = profileTable(t);
   const rank = rankCharts(t);
   const readable = new Map([...rank.fits, ...rank.partial].map((e) => [e.def.id, e]));
-  const picked = recommendCharts(prof, new Set(readable.keys()), 6, { intent: ctx.question || '' });
+  const picked = recommendCharts(prof, new Set(readable.keys()), limit, { intent: question });
+  const suggestions = picked.suggestions.map((s) => {
+    const e = readable.get(s.id);
+    return {
+      chart: s.id, title: s.def.title, why: s.why, watch: s.caution || '',
+      ...(e && e.using ? { reads: e.using.map((i) => t.headers[i]) } : {}),
+      ...(e && e.table ? { table: e.table } : {}),
+    };
+  });
+  return { prof, readable, suggestions };
+}
+
+/** The table, described for the model: small enough for a free plan's limit. */
+export function tableOverview(ctx) {
+  const t = ctx.table;
+  const { prof, readable, suggestions } = suggestFor(t, ctx.question || '');
   const byCategory = {};
   for (const e of readable.values()) (byCategory[e.def.category] ||= []).push(e.def.id);
   const sample = slice(t, 0, SAMPLE_ROWS, SAMPLE_CHARS);
@@ -302,13 +322,7 @@ export function tableOverview(ctx) {
     })),
     notes: [...prof.quality.slice(0, NOTES).map((q) => q.text),
       ...(prof.quality.length > NOTES ? [`${prof.quality.length - NOTES} more notes like these.`] : [])],
-    suggestions: picked.suggestions.map((s) => {
-      const e = readable.get(s.id);
-      return {
-        chart: s.id, title: s.def.title, why: s.why, watch: s.caution || '',
-        ...(e && e.using ? { reads: e.using.map((i) => t.headers[i]) } : {}),
-      };
-    }),
+    suggestions: suggestions.map(({ table, ...s }) => s),
     views: recommendAnalysisCharts(t, prof).map((p) => ({ title: p.title, recipe: recipeOf(p, t.headers) }))
       .filter((v) => v.recipe).slice(0, 6),
     readable: byCategory,

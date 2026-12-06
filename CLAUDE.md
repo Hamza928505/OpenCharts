@@ -10,7 +10,8 @@ studio page where they can be edited live and copied as HTML, CSS and JS.
 - `index.html` — project home and gallery. Renders every chart live (lazily, via
   IntersectionObserver), searchable, filterable, and able to narrow itself to
   the charts that can read a table you paste into it.
-- `studio.html` — the workspace for data, chart starters and saved charts.
+- `studio.html` — the workspace: a chat about your data (Ask AI, which also
+  works with no key), chart starters, and saved charts and chats.
 - `studio.html?chart=<id>` — the editor. Controls, live preview, generated code.
 - `board.html` — several saved charts on one page, and that page as one file.
   Deliberately not a dashboard; see "A board of several charts".
@@ -827,8 +828,8 @@ deleting columns. Four things hold the line now:
 - **A `partial` entry carries `unused`**, the columns it does not read, and every
   tile and suggestion names them (`unusedNote`).
 - **`createTableControls` in `tablecontrols.js`** puts the sheet picker and one
-  tick box per column on screen before any chart, in the matcher, on the studio's
-  starting page and above the editor's grid. Every column starts ticked, and an
+  tick box per column on screen before any chart, in the matcher and above the
+  editor's grid. Every column starts ticked, and an
   untick re-ranks what is left. Picks reach `applyData` as they are, skipping the
   matcher's defaults.
 - **`handOff(table, prepared, source)` stores the whole table** as `source`, so
@@ -2667,6 +2668,29 @@ package's dependency-free build copied unchanged and credited from
 moves only while a request the reader sent is running, holds still under
 reduced motion on its own, and **rests while off screen** — a check that
 measures it has to put it where it can be seen.
+
+#### The chat on the workspace page
+
+The workspace page (`studio.html` with no chart open) is the same `AiPanel` as
+the editor's column, laid in the page by `StudioHome`. It replaced a paste box
+and a list of matching charts, and it keeps what that did for a reader with no
+key: attach a table and the **suggestion chips** above the box open a chart on
+it, through `handOff`, as a gallery tile does. With a key a chip asks for that
+chart instead. The chips come from `suggestFor` in `ai-tools.js`, the call the
+model's `table_overview` makes, so the two cannot suggest different charts;
+with no table they are questions to start from.
+
+Three rules, each checked:
+
+- **The panel finds its parts by class.** This page holds the editor's markup
+  too, so the workspace's copy carries no ids of its own, and the suite checks
+  no id is used twice.
+- **A chart the chat makes opens in the editor once the request is over**, at
+  `?saved=<id>&chat=<chatId>`, so the conversation and its table are in the
+  editor's column (`onRunEnd`, after the chat is kept). A card's Open goes at
+  once.
+- **A table brought from elsewhere is attached**, and removing it ends the
+  hand-off (`clearHandOff`), as the matcher's Clear does.
 
 #### Kept chats
 

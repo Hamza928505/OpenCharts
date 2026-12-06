@@ -390,16 +390,9 @@ export class StudioApp {
 
   /** What the column says before there is a conversation in it. */
   async _paintAiCol() {
-    // Loaded with the column: nobody who never opens it should pay for it.
-    const [{ currentConfig }, { providerById }] = await Promise.all([import('./ai.js'), import('./ai-providers.js')]);
-    const cfg = currentConfig();
-    const p = providerById(cfg.provider);
-    const ready = !!p && !p.unavailable && (p.keyless || !!cfg.key);
-    $('#ai-start-title').textContent = ready ? `Using ${p.name}` : 'Add your key to start';
-    $('#ai-start-text').textContent = ready
-      ? `${cfg.model ? `Model: ${cfg.model}. ` : ''}Attach a file, paste a table or give a link to one, and say what you want to see. Without one it works on the open chart's data.`
-      : 'Ask AI runs on your own key, sent from this browser to the provider you choose. Several have free plans.';
-    $('#ai-add-key').textContent = ready ? 'Change provider or key' : 'Add a key';
+    // Loaded with the column: nobody who never opens it should pay for it. The
+    // panel paints its own start, so the workspace page says the same thing.
+    (await this._mountAiPanel())?.paintStart();
   }
 
   /** Re-measure once the chrome has finished moving. */
