@@ -11,7 +11,8 @@ studio page where they can be edited live and copied as HTML, CSS and JS.
   IntersectionObserver), searchable, filterable, and able to narrow itself to
   the charts that can read a table you paste into it.
 - `studio.html` — the workspace: a chat about your data (Ask AI, which also
-  works with no key), chart starters, and saved charts and chats.
+  works with no key), and nothing else. Saved charts are the gallery's My
+  charts, old chats the chat's History.
 - `studio.html?chart=<id>` — the editor. Controls, live preview, generated code.
 - `board.html` — several saved charts on one page, and that page as one file.
   Deliberately not a dashboard; see "A board of several charts".
@@ -1572,8 +1573,10 @@ sinks under the finger, a ripple opens from the exact pixel clicked, a sheen
 tracks the cursor across a card, and the data dialog grows out of the button
 that opened it. Nothing loops, drifts or plays on arrival — animation that runs
 on its own is decoration, and there is none of it here. The one thing that moves
-by itself, Ask AI's orb, moves only while a request the reader sent is running,
-and is still the moment it ends.
+by itself is Ask AI's work while a request the reader sent is running: the orb,
+the shimmer on a running call's badge, and each call rising into the timeline as
+it starts. All of it is still the moment the request ends, a kept chat is
+redrawn still, and reduced motion holds every piece of it.
 
 The scale is four tokens in `:root`: `--dur-fast` (90ms) is acknowledgement,
 `--dur` (180ms) is a state change you watch, `--dur-slow` (300ms) is something
@@ -2660,9 +2663,18 @@ which is `load` plus `_kept`); the rest wait on their cards, whose Open reads
 the kept version, since it may have been edited since. A request that failed
 before any answer pops its user turn, so a resend is not two of the same.
 
-The timeline is native `<details>` all the way down, text through
-`textContent` only. A step opens on failure, because the reason is the point of
-it. The orb is `lib/thinking-orbs/orb-core.js` (Thinking Orbs 0.1.2, MIT, the
+The timeline is laid out as a tool timeline: a rail down the left, an icon per
+call (`icons.js`, eleven Lucide shapes copied as path data and built with
+`createElementNS`), the tool's own name in mono over what it did, a
+Running / Done / Error badge and the call's time in ms. While a request runs
+the run's `<summary>` says "Tool activity" and the count; once it ends the
+summary is "3 tools · 2.4s", the time from asking to the answer (the tools run
+here in milliseconds; the wait a reader feels is the model's), and a run that
+went well folds behind it. A run with a failed call stays open, and so does
+that call's detail, because the reason is the point of it. A call made again
+after the same tool failed is marked Retry. It is native `<details>` all the
+way down, text through `textContent` only, and a polite live region beside the
+run says each call's state. The orb is `lib/thinking-orbs/orb-core.js` (Thinking Orbs 0.1.2, MIT, the
 package's dependency-free build copied unchanged and credited from
 `STUDIO_CODE`); `mountOrb` has no state setter, so a new state is a new orb. It
 moves only while a request the reader sent is running, holds still under
@@ -2672,9 +2684,11 @@ measures it has to put it where it can be seen.
 #### The chat on the workspace page
 
 The workspace page (`studio.html` with no chart open) is the same `AiPanel` as
-the editor's column, laid in the page by `StudioHome`. It replaced a paste box
-and a list of matching charts, and it keeps what that did for a reader with no
-key: attach a table and the **suggestion chips** above the box open a chart on
+the editor's column, centred on the page by `StudioHome` (`#studio-chat`), and
+nothing else: the starters, the saved charts and the chat list it had went, to
+the chart library, the gallery's My charts and the chat's History. It replaced a
+paste box and a list of matching charts, and it keeps what that did for a reader
+with no key: attach a table and the **suggestion chips** above the box open a chart on
 it, through `handOff`, as a gallery tile does. With a key a chip asks for that
 chart instead. The chips come from `suggestFor` in `ai-tools.js`, the call the
 model's `table_overview` makes, so the two cannot suggest different charts;
@@ -3230,7 +3244,8 @@ the values it changed are shown by the series widget next door.
 | `AiPanel.js` | The conversation in the AI column — the attached table, the request loop, the chart cards |
 | `ai-tools.js` | What the model can do: look at the table, read rows, make a chart from a recipe, and change a kept chart by ID within its own controls. Pure; checks every input |
 | `ai-prompt.js` | The rules the model is given, with the recipe step syntax |
-| `ai-timeline.js` | One request's steps as they happen, and the orb |
+| `ai-timeline.js` | One request's tool calls as a timeline as they happen: rail, icons, badges, the "N tools · Xs" summary, and the orb |
+| `icons.js` | The chat's line icons (Lucide shapes), built with `createElementNS` |
 | `fit.js` | Takes the example's prefixes, units and axis bounds off a chart that now holds somebody else's numbers |
 | `StudioApp.js` | Studio page orchestration |
 | `GalleryApp.js` | Gallery grid with lazy live previews — of the reader's own table once they bring one — and the per-tile prompt button |
@@ -3294,7 +3309,7 @@ the three plugins that are not (matrix, treemap, boxplot).
 Chromium, which is not negotiable here: most of the library draws to canvas or
 measures layout, and jsdom would pass while rendering nothing.
 
-The suite is **1077 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
+The suite is **1083 checks**. Thirty-three suites cover the registry, every chart (render + non-blank canvas +
 legend + data round-trip + codegen), the gallery, search, the studio, live
 editing, the data grid, the paste tab, multi-stage flows, matching a table to
 the charts that read it, reading a wide real-world export with a title above
